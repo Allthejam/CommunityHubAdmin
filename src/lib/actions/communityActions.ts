@@ -603,4 +603,147 @@ export async function toggleCommunityPosCardUnlockedAction(params: {
     }
 }
 
+export async function createCommunityAction(params: {
+    name: string;
+    type: Community['type'];
+    visibility: Community['visibility'];
+    status: Community['status'];
+    category?: string;
+    countryId?: string;
+    countryName: string;
+    isNewCountry?: boolean;
+    stateId?: string;
+    stateName: string;
+    isNewState?: boolean;
+    regionId?: string;
+    regionName: string;
+    isNewRegion?: boolean;
+    createdBy?: string;
+    adminName?: string;
+}): Promise<ActionResponse & { communityId?: string }> {
+    try {
+        const { firestore } = initializeAdminApp();
+        const batch = firestore.batch();
+
+        let finalCountryId = params.countryId || '';
+        const finalCountryName = params.countryName.trim();
+        if (!finalCountryName) {
+            return { success: false, error: 'Country is required.' };
+        }
+        if (params.isNewCountry || !finalCountryId) {
+            const existingCountry = await firestore
+                .collection('locations')
+                .where('type', '==', 'country')
+                .where('name', '==', finalCountryName)
+                .limit(1)
+                .get();
+            if (!existingCountry.empty) {
+                finalCountryId = existingCountry.docs[0].id;
+            } else {
+                const countryRef = firestore.collection('locations').doc();
+                batch.set(countryRef, { name: finalCountryName, type: 'country' });
+                finalCountryId = countryRef.id;
+            }
+        }
+
+        let finalStateId = params.stateId || '';
+        const finalStateName = params.stateName.trim();
+        if (!finalStateName) {
+            return { success: false, error: 'State / Constituent is required.' };
+        }
+        if (params.isNewState || !finalStateId) {
+            const existingState = await firestore
+                .collection('locations')
+                .where('type', '==', 'state')
+                .where('parent', '==', finalCountryId)
+                .where('name', '==', finalStateName)
+                .limit(1)
+                .get();
+            if (!existingState.empty) {
+                finalStateId = existingState.docs[0].id;
+            } else {
+                const stateRef = firestore.collection('locations').doc();
+                batch.set(stateRef, { name: finalStateName, type: 'state', parent: finalCountryId });
+                finalStateId = stateRef.id;
+            }
+        }
+
+        let finalRegionId = params.regionId || '';
+        const finalRegionName = params.regionName.trim();
+        if (!finalRegionName) {
+            return { success: false, error: 'Region / County is required.' };
+        }
+        if (params.isNewRegion || !finalRegionId) {
+            const existingRegion = await firestore
+                .collection('locations')
+                .where('type', '==', 'region')
+                .where('parent', '==', finalStateId)
+                .where('name', '==', finalRegionName)
+                .limit(1)
+                .get();
+            if (!existingRegion.empty) {
+                finalRegionId = existingRegion.docs[0].id;
+            } else {
+                const regionRef = firestore.collection('locations').doc();
+                batch.set(regionRef, { name: finalRegionName, type: 'region', parent: finalStateId });
+                finalRegionId = regionRef.id;
+            }
+        }
+
+        const finalCommunityName = params.name.trim();
+        if (!finalCommunityName) {
+            return { success: false, error: 'Community name is required.' };
+        }
+
+        const communityRef = firestore.collection('communities').doc();
+        batch.set(communityRef, {
+            name: finalCommunityName,
+            country: finalCountryName,
+            countryId: finalCountryId,
+            state: finalStateName,
+            stateId: finalStateId,
+            region: finalRegionName,
+            regionId: finalRegionId,
+            type: params.type,
+            visibility: params.visibility,
+            status: params.status || 'inactive',
+            category: params.type === 'topic' ? (params.category || '').trim() : '',
+            profileId: communityRef.id,
+            leaderCount: 0,
+            memberCount: 0,
+            createdAt: Timestamp.now(),
+            updatedAt: Timestamp.now(),
+            createdBy: params.createdBy || 'system_admin',
+        });
+
+        await batch.commit();
+
+        try {
+            await logAuditTrailAction({
+                adminId: params.createdBy || 'system_admin',
+                adminName: params.adminName || 'Platform Administration',
+                action: 'community_created',
+                category: 'Communities & Hubs',
+                details: `Created ${params.visibility} ${params.type} community "${finalCommunityName}" (${finalRegionName}, ${finalStateName}, ${finalCountryName}) with status "${params.status}".`,
+                targetObject: { id: communityRef.id, name: finalCommunityName, type: 'Community Hub' },
+                metadata: {
+                    country: finalCountryName,
+                    state: finalStateName,
+                    region: finalRegionName,
+                    type: params.type,
+                    visibility: params.visibility,
+                    status: params.status,
+                },
+            });
+        } catch (auditErr) {
+            console.warn('Could not log community creation audit trail:', auditErr);
+        }
+
+        return { success: true, communityId: communityRef.id };
+    } catch (error: any) {
+        console.error('Error creating community via server action:', error);
+        return { success: false, error: error.message || 'Failed to create community.' };
+    }
+}
+
 

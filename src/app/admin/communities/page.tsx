@@ -38,6 +38,10 @@ import {
     Info,
     CreditCard,
     QrCode,
+    Search,
+    Sparkles,
+    Tag,
+    Building2,
 } from "lucide-react"
 import { collection, query, onSnapshot, serverTimestamp, doc, getDocs, where, limit, writeBatch, getDoc, updateDoc } from "firebase/firestore";
 import { useToast } from "@/hooks/use-toast";
@@ -77,7 +81,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useUser, useFirestore, useDoc, useMemoFirebase } from "@/firebase";
 import { cn } from "@/lib/utils";
-import { updateCommunityStatusAction, renameCommunityAction, updateCommunityTypeAction, updateCommunityVisibilityAction, runSetCommunityRevenueShare, runBulkUpdateCommunityStatus, toggleCommunityPosCardUnlockedAction } from "@/lib/actions/communityActions";
+import { updateCommunityStatusAction, renameCommunityAction, updateCommunityTypeAction, updateCommunityVisibilityAction, runSetCommunityRevenueShare, runBulkUpdateCommunityStatus, toggleCommunityPosCardUnlockedAction, createCommunityAction } from "@/lib/actions/communityActions";
 import { logAuditTrailAction } from "@/lib/actions/auditActions";
 import { recalculateCommunityCounts } from "@/lib/actions/dataSyncActions";
 import { runImpersonateUser } from "@/lib/actions/userActions";
@@ -141,180 +145,1026 @@ const communityTypes: Community['type'][] = ["geographic", "topic"];
 const communityVisibilities: Community['visibility'][] = ["public", "private"];
 
 
+type LocationOption = {
+    id: string;
+    name: string;
+    parent?: string;
+};
+
+const TOPIC_CATEGORY_SUGGESTIONS = [
+    "Local Heritage",
+    "Environment & Nature",
+    "Sports & Recreation",
+    "Business Network",
+    "Arts & Culture",
+    "Volunteering & Aid",
+];
+
+function InlineLocationPicker({
+    stepNumber,
+    label,
+    placeholder,
+    items,
+    selectedId,
+    onSelect,
+    loading,
+    disabled,
+    isCreatingNew,
+    onToggleCreateNew,
+    newValue,
+    onNewValueChange,
+    newPlaceholder,
+    accent = "emerald",
+    emptyHint,
+}: {
+    stepNumber: number;
+    label: string;
+    placeholder: string;
+    items: LocationOption[];
+    selectedId: string;
+    onSelect: (id: string) => void;
+    loading?: boolean;
+    disabled?: boolean;
+    isCreatingNew: boolean;
+    onToggleCreateNew: (creating: boolean) => void;
+    newValue: string;
+    onNewValueChange: (val: string) => void;
+    newPlaceholder: string;
+    accent?: "emerald" | "teal" | "cyan";
+    emptyHint?: string;
+}) {
+    const [isOpen, setIsOpen] = React.useState(false);
+    const [search, setSearch] = React.useState("");
+    const containerRef = React.useRef<HTMLDivElement | null>(null);
+
+    const selectedItem = React.useMemo(
+        () => items.find((i) => i.id === selectedId) || null,
+        [items, selectedId]
+    );
+
+    const filteredItems = React.useMemo(() => {
+        const q = search.trim().toLowerCase();
+        if (!q) return items;
+        return items.filter((i) => i.name.toLowerCase().includes(q));
+    }, [items, search]);
+
+    React.useEffect(() => {
+        if (!isOpen) return;
+        const handleClickOutside = (e: MouseEvent) => {
+            if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+                setIsOpen(false);
+            }
+        };
+        document.addEventListener("mousedown", handleClickOutside);
+        return () => document.removeEventListener("mousedown", handleClickOutside);
+    }, [isOpen]);
+
+    React.useEffect(() => {
+        if (disabled) setIsOpen(false);
+    }, [disabled]);
+
+    const badgeColors =
+        accent === "emerald"
+            ? "bg-emerald-600 text-white"
+            : accent === "teal"
+            ? "bg-teal-600 text-white"
+            : "bg-cyan-600 text-white";
+
+    return (
+        <div ref={containerRef} className={cn("space-y-1.5", disabled && "opacity-55")}>
+            <div className="flex items-center justify-between gap-2">
+                <Label className="text-xs font-bold text-foreground flex items-center gap-2">
+                    <span className={cn("inline-flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-black shadow-sm", badgeColors)}>
+                        {stepNumber}
+                    </span>
+                    {label} <span className="text-rose-500">*</span>
+                </Label>
+                {!disabled && (
+                    <button
+                        type="button"
+                        onClick={() => {
+                            const next = !isCreatingNew;
+                            onToggleCreateNew(next);
+                            setIsOpen(false);
+                            setSearch("");
+                        }}
+                        className={cn(
+                            "text-[11px] font-bold px-2 py-0.5 rounded-full border transition-colors",
+                            isCreatingNew
+                                ? "border-slate-300 bg-slate-100 text-slate-700 hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                                : "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
+                        )}
+                    >
+                        {isCreatingNew ? (items.length > 0 ? "Choose Existing" : "New Entry") : "+ Add New"}
+                    </button>
+                )}
+            </div>
+
+            {isCreatingNew ? (
+                <div className="rounded-lg border-2 border-emerald-500/40 bg-emerald-500/5 p-2.5 space-y-1.5">
+                    {emptyHint && (
+                        <p className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                            {emptyHint}
+                        </p>
+                    )}
+                    <Input
+                        value={newValue}
+                        onChange={(e) => onNewValueChange(e.target.value)}
+                        placeholder={newPlaceholder}
+                        disabled={disabled}
+                        className="bg-background border-emerald-500/30 focus-visible:ring-emerald-500 h-9 text-sm font-medium"
+                    />
+                </div>
+            ) : (
+                <div className="relative">
+                    <button
+                        type="button"
+                        disabled={disabled || loading}
+                        onClick={() => {
+                            setIsOpen((prev) => !prev);
+                            setSearch("");
+                        }}
+                        className={cn(
+                            "flex h-10 w-full items-center justify-between rounded-lg border px-3 py-2 text-sm transition-all text-left bg-background",
+                            isOpen
+                                ? "border-emerald-500 ring-2 ring-emerald-500/20"
+                                : selectedItem
+                                ? "border-emerald-500/40 bg-emerald-500/[0.03] hover:border-emerald-500/70"
+                                : "border-input hover:border-emerald-500/50",
+                            (disabled || loading) && "cursor-not-allowed bg-muted/40"
+                        )}
+                    >
+                        <span className={cn("truncate flex items-center gap-2", !selectedItem && "text-muted-foreground")}>
+                            {loading ? (
+                                <>
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-600" />
+                                    <span>Loading options...</span>
+                                </>
+                            ) : selectedItem ? (
+                                <>
+                                    <CheckCircle className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                                    <span className="font-semibold text-foreground">{selectedItem.name}</span>
+                                </>
+                            ) : (
+                                <span>{placeholder}</span>
+                            )}
+                        </span>
+                        <ChevronDown className={cn("h-4 w-4 text-muted-foreground shrink-0 transition-transform", isOpen && "rotate-180 text-emerald-600")} />
+                    </button>
+
+                    {isOpen && (
+                        <div className="mt-1.5 rounded-xl border-2 border-emerald-500/30 bg-popover text-popover-foreground shadow-xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+                            <div className="flex items-center gap-2 border-b bg-muted/30 px-3 py-2">
+                                <Search className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                                <input
+                                    type="text"
+                                    value={search}
+                                    onChange={(e) => setSearch(e.target.value)}
+                                    placeholder={`Search ${label.toLowerCase()}...`}
+                                    autoFocus
+                                    className="w-full bg-transparent text-xs outline-none placeholder:text-muted-foreground"
+                                />
+                                {search && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setSearch("")}
+                                        className="text-[10px] font-bold text-muted-foreground hover:text-foreground"
+                                    >
+                                        Clear
+                                    </button>
+                                )}
+                            </div>
+                            <div className="max-h-44 overflow-y-auto p-1">
+                                {filteredItems.length > 0 ? (
+                                    filteredItems.map((item) => {
+                                        const active = item.id === selectedId;
+                                        return (
+                                            <button
+                                                key={item.id}
+                                                type="button"
+                                                onClick={() => {
+                                                    onSelect(item.id);
+                                                    setIsOpen(false);
+                                                    setSearch("");
+                                                }}
+                                                className={cn(
+                                                    "flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium text-left transition-colors",
+                                                    active
+                                                        ? "bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 font-bold"
+                                                        : "hover:bg-emerald-500/10 text-foreground"
+                                                )}
+                                            >
+                                                <span className="truncate">{item.name}</span>
+                                                {active && <Check className="h-3.5 w-3.5 text-emerald-600 shrink-0" />}
+                                            </button>
+                                        );
+                                    })
+                                ) : (
+                                    <div className="py-4 px-3 text-center text-xs text-muted-foreground">
+                                        No matching locations found.
+                                    </div>
+                                )}
+                            </div>
+                            <div className="border-t bg-emerald-500/5 p-1.5">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        onToggleCreateNew(true);
+                                        if (search.trim()) onNewValueChange(search.trim());
+                                        setIsOpen(false);
+                                        setSearch("");
+                                    }}
+                                    className="flex w-full items-center justify-center gap-1.5 rounded-lg py-1.5 px-2 text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15 transition-colors"
+                                >
+                                    <PlusCircle className="h-3.5 w-3.5" />
+                                    Create new {label.toLowerCase()} {search.trim() ? `"${search.trim()}"` : ""}
+                                </button>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            )}
+        </div>
+    );
+}
+
 function CreateCommunityDialog() {
     const { user } = useUser();
     const { toast } = useToast();
+    const firestore = useFirestore();
+
     const [open, setOpen] = React.useState(false);
     const [loading, setLoading] = React.useState(false);
 
+    // Hub classification
     const [communityType, setCommunityType] = React.useState<Community["type"]>("geographic");
     const [communityCategory, setCommunityCategory] = React.useState("");
     const [communityVisibility, setCommunityVisibility] = React.useState<Community["visibility"]>("public");
-    
-    const [communitySelection, setCommunitySelection] = React.useState<CommunitySelection | null>(null);
-    const [isLocationVerified, setIsLocationVerified] = React.useState(false);
+    const [initialStatus, setInitialStatus] = React.useState<Community["status"]>("inactive");
 
-    const firestore = useFirestore();
-    
+    // Location data lists from Firestore
+    const [countries, setCountries] = React.useState<LocationOption[]>([]);
+    const [states, setStates] = React.useState<LocationOption[]>([]);
+    const [regions, setRegions] = React.useState<LocationOption[]>([]);
+    const [existingCommunitiesInRegion, setExistingCommunitiesInRegion] = React.useState<string[]>([]);
+    const [locLoading, setLocLoading] = React.useState({ countries: false, states: false, regions: false });
+
+    // Selected or newly created hierarchy values
+    const [selectedCountryId, setSelectedCountryId] = React.useState("");
+    const [isNewCountry, setIsNewCountry] = React.useState(false);
+    const [newCountryName, setNewCountryName] = React.useState("");
+
+    const [selectedStateId, setSelectedStateId] = React.useState("");
+    const [isNewState, setIsNewState] = React.useState(false);
+    const [newStateName, setNewStateName] = React.useState("");
+
+    const [selectedRegionId, setSelectedRegionId] = React.useState("");
+    const [isNewRegion, setIsNewRegion] = React.useState(false);
+    const [newRegionName, setNewRegionName] = React.useState("");
+
+    const [communityName, setCommunityName] = React.useState("");
+
+    // 1. Load countries when dialog opens
+    React.useEffect(() => {
+        if (!firestore || !open) return;
+        setLocLoading((prev) => ({ ...prev, countries: true }));
+        const q = query(collection(firestore, "locations"), where("type", "==", "country"));
+        const unsub = onSnapshot(
+            q,
+            (snapshot) => {
+                const popular = ["United Kingdom", "Ireland", "United States", "Canada", "Australia", "New Zealand"];
+                const list = snapshot.docs
+                    .map((d) => ({ id: d.id, ...(d.data() as { name: string; parent?: string }) }))
+                    .filter((d) => !!d.name)
+                    .sort((a, b) => {
+                        const aPop = popular.indexOf(a.name);
+                        const bPop = popular.indexOf(b.name);
+                        if (aPop !== -1 && bPop !== -1) return aPop - bPop;
+                        if (aPop !== -1) return -1;
+                        if (bPop !== -1) return 1;
+                        return a.name.localeCompare(b.name);
+                    });
+                setCountries(list);
+                setLocLoading((prev) => ({ ...prev, countries: false }));
+
+                // Pre-select United Kingdom on initial open if nothing chosen yet
+                setSelectedCountryId((prevId) => {
+                    if (prevId) return prevId;
+                    const uk = list.find((c) => c.name === "United Kingdom");
+                    return uk ? uk.id : "";
+                });
+            },
+            () => setLocLoading((prev) => ({ ...prev, countries: false }))
+        );
+        return () => unsub();
+    }, [firestore, open]);
+
+    // 2. Load states for selected country
+    React.useEffect(() => {
+        if (!firestore || !open || isNewCountry || !selectedCountryId) {
+            setStates([]);
+            return;
+        }
+        setLocLoading((prev) => ({ ...prev, states: true }));
+        const q = query(
+            collection(firestore, "locations"),
+            where("type", "==", "state"),
+            where("parent", "==", selectedCountryId)
+        );
+        const unsub = onSnapshot(
+            q,
+            (snapshot) => {
+                const list = snapshot.docs
+                    .map((d) => ({ id: d.id, ...(d.data() as { name: string; parent?: string }) }))
+                    .filter((d) => !!d.name)
+                    .sort((a, b) => a.name.localeCompare(b.name));
+                setStates(list);
+                setLocLoading((prev) => ({ ...prev, states: false }));
+                if (list.length === 0) {
+                    setIsNewState(true);
+                }
+            },
+            () => setLocLoading((prev) => ({ ...prev, states: false }))
+        );
+        return () => unsub();
+    }, [firestore, open, selectedCountryId, isNewCountry]);
+
+    // 3. Load regions for selected state
+    React.useEffect(() => {
+        if (!firestore || !open || isNewCountry || isNewState || !selectedStateId) {
+            setRegions([]);
+            return;
+        }
+        setLocLoading((prev) => ({ ...prev, regions: true }));
+        const q = query(
+            collection(firestore, "locations"),
+            where("type", "==", "region"),
+            where("parent", "==", selectedStateId)
+        );
+        const unsub = onSnapshot(
+            q,
+            (snapshot) => {
+                const list = snapshot.docs
+                    .map((d) => ({ id: d.id, ...(d.data() as { name: string; parent?: string }) }))
+                    .filter((d) => !!d.name)
+                    .sort((a, b) => a.name.localeCompare(b.name));
+                setRegions(list);
+                setLocLoading((prev) => ({ ...prev, regions: false }));
+                if (list.length === 0) {
+                    setIsNewRegion(true);
+                }
+            },
+            () => setLocLoading((prev) => ({ ...prev, regions: false }))
+        );
+        return () => unsub();
+    }, [firestore, open, selectedStateId, isNewCountry, isNewState]);
+
+    // 4. Load existing communities in the selected region for duplicate check & context
+    const resolvedCountryName = isNewCountry
+        ? newCountryName.trim()
+        : countries.find((c) => c.id === selectedCountryId)?.name || "";
+    const resolvedStateName = isNewState
+        ? newStateName.trim()
+        : states.find((s) => s.id === selectedStateId)?.name || "";
+    const resolvedRegionName = isNewRegion
+        ? newRegionName.trim()
+        : regions.find((r) => r.id === selectedRegionId)?.name || "";
+
+    React.useEffect(() => {
+        if (!firestore || !open || !resolvedRegionName || isNewRegion) {
+            setExistingCommunitiesInRegion([]);
+            return;
+        }
+        const q = query(collection(firestore, "communities"), where("region", "==", resolvedRegionName));
+        const unsub = onSnapshot(
+            q,
+            (snapshot) => {
+                const names = snapshot.docs
+                    .map((d) => (d.data().name as string) || "")
+                    .filter(Boolean)
+                    .sort((a, b) => a.localeCompare(b));
+                setExistingCommunitiesInRegion(names);
+            },
+            () => setExistingCommunitiesInRegion([])
+        );
+        return () => unsub();
+    }, [firestore, open, resolvedRegionName, isNewRegion]);
+
+    const duplicateExists = React.useMemo(() => {
+        const trimmed = communityName.trim().toLowerCase();
+        if (!trimmed) return false;
+        return existingCommunitiesInRegion.some((n) => n.toLowerCase() === trimmed);
+    }, [communityName, existingCommunitiesInRegion]);
+
+    const isFormComplete =
+        Boolean(resolvedCountryName) &&
+        Boolean(resolvedStateName) &&
+        Boolean(resolvedRegionName) &&
+        Boolean(communityName.trim()) &&
+        (communityType !== "topic" || Boolean(communityCategory.trim()));
+
+    const resetForm = () => {
+        setCommunityType("geographic");
+        setCommunityCategory("");
+        setCommunityVisibility("public");
+        setInitialStatus("inactive");
+        setIsNewCountry(false);
+        setNewCountryName("");
+        setSelectedStateId("");
+        setIsNewState(false);
+        setNewStateName("");
+        setSelectedRegionId("");
+        setIsNewRegion(false);
+        setNewRegionName("");
+        setCommunityName("");
+    };
+
     const onCreateCommunity = async () => {
-    setLoading(true);
-    try {
-        if (!firestore) throw new Error("Database not available.");
-        if (!communitySelection) throw new Error("Community selection is required.");
-
-        const { country: countryId, state: stateId, region: regionId, community: communityId } = communitySelection;
-        if (!countryId) throw new Error("A country must be selected.");
-
-        const batch = firestore.batch();
-
-        const getDocName = async (collection: string, docId: string) => {
-            if (!docId) return null;
-            const docRef = doc(firestore, collection, docId);
-            const docSnap = await getDoc(docRef);
-            return docSnap.exists() ? docSnap.data().name : null;
-        };
-
-        const finalCountryName = await getDocName('locations', countryId);
-        if (!finalCountryName) throw new Error("Selected country data could not be found.");
-
-        let finalStateId = stateId;
-        let finalStateName: string | null = null;
-        let finalRegionId = regionId;
-        let finalRegionName: string | null = null;
-        let finalCommunityId = communityId;
-        let finalCommunityName: string | null = null;
-
-        const isCreatingNewState = stateId === 'new';
-        const isCreatingNewRegion = regionId === 'new';
-        const isCreatingNewCommunity = communityId === 'other' || !communityId;
-        
-        const otherStateInput = document.getElementById(`other-state-${communitySelection.id}`) as HTMLInputElement | null;
-        const otherRegionInput = document.getElementById(`other-region-${communitySelection.id}`) as HTMLInputElement | null;
-        const otherCommunityInput = document.getElementById(`other-community-${communitySelection.id}`) as HTMLInputElement | null;
-
-        if (isCreatingNewState) {
-            if (!otherStateInput?.value || !otherRegionInput?.value || !otherCommunityInput?.value) {
-                throw new Error("New state, region, and community names are required.");
-            }
-            finalStateName = otherStateInput.value;
-            finalRegionName = otherRegionInput.value;
-            finalCommunityName = otherCommunityInput.value;
-
-            const newStateRef = doc(collection(firestore, 'locations'));
-            batch.set(newStateRef, { name: finalStateName, type: 'state', parent: countryId });
-            finalStateId = newStateRef.id;
-        } else {
-             if (!finalStateId) throw new Error("A state must be selected.");
-            finalStateName = await getDocName('locations', finalStateId);
-        }
-
-        if (isCreatingNewRegion) {
-            const regionNameValue = otherRegionInput?.value;
-            if (!regionNameValue) throw new Error("New region name is required.");
-            finalRegionName = regionNameValue;
-            
-            const newRegionRef = doc(collection(firestore, 'locations'));
-            batch.set(newRegionRef, { name: finalRegionName, type: 'region', parent: finalStateId });
-            finalRegionId = newRegionRef.id;
-        } else if (!isCreatingNewState) {
-             if (!finalRegionId) throw new Error("A region must be selected.");
-            finalRegionName = await getDocName('locations', finalRegionId);
-        }
-
-        if (isCreatingNewCommunity) {
-            const communityNameValue = otherCommunityInput?.value;
-            if (!communityNameValue) throw new Error("New community name is required.");
-            finalCommunityName = communityNameValue;
-            
-            const newCommunityRef = doc(collection(firestore, "communities"));
-            batch.set(newCommunityRef, { 
-                name: finalCommunityName, country: finalCountryName, state: finalStateName, region: finalRegionName, 
-                createdAt: serverTimestamp(), status: 'inactive', type: communityType, visibility: communityVisibility, 
-                category: communityType === 'topic' ? communityCategory : '', profileId: newCommunityRef.id, 
-                leaderCount: 0, memberCount: 0, createdBy: user?.uid 
+        if (!isFormComplete) {
+            toast({
+                title: "Missing Required Details",
+                description: "Please complete the location hierarchy and enter a community hub name.",
+                variant: "destructive",
             });
-            finalCommunityId = newCommunityRef.id;
-        } else if (!isCreatingNewState && !isCreatingNewRegion) {
-            if (!finalCommunityId) throw new Error("A community must be selected.");
-            finalCommunityName = await getDocName('communities', finalCommunityId);
+            return;
         }
-        
-        await batch.commit();
-        toast({ title: "Success", description: "Community created successfully." });
-        setOpen(false);
 
-    } catch (error: any) {
-        toast({ title: "Error creating community", description: error.message, variant: "destructive" });
-    } finally {
-        setLoading(false);
-    }
-};
+        setLoading(true);
+        try {
+            const trimmedCommunityName = communityName.trim();
+            let created = false;
 
+            // 1. Primary path: authenticated Admin client Firestore writeBatch
+            if (firestore) {
+                try {
+                    const batch = writeBatch(firestore);
+
+                    let finalCountryId = selectedCountryId;
+                    if (isNewCountry || !finalCountryId) {
+                        const countryRef = doc(collection(firestore, "locations"));
+                        batch.set(countryRef, { name: resolvedCountryName, type: "country" });
+                        finalCountryId = countryRef.id;
+                    }
+
+                    let finalStateId = selectedStateId;
+                    if (isNewState || !finalStateId) {
+                        const stateRef = doc(collection(firestore, "locations"));
+                        batch.set(stateRef, {
+                            name: resolvedStateName,
+                            type: "state",
+                            parent: finalCountryId,
+                        });
+                        finalStateId = stateRef.id;
+                    }
+
+                    let finalRegionId = selectedRegionId;
+                    if (isNewRegion || !finalRegionId) {
+                        const regionRef = doc(collection(firestore, "locations"));
+                        batch.set(regionRef, {
+                            name: resolvedRegionName,
+                            type: "region",
+                            parent: finalStateId,
+                        });
+                        finalRegionId = regionRef.id;
+                    }
+
+                    const newCommunityRef = doc(collection(firestore, "communities"));
+                    batch.set(newCommunityRef, {
+                        name: trimmedCommunityName,
+                        country: resolvedCountryName,
+                        countryId: finalCountryId,
+                        state: resolvedStateName,
+                        stateId: finalStateId,
+                        region: resolvedRegionName,
+                        regionId: finalRegionId,
+                        createdAt: serverTimestamp(),
+                        updatedAt: serverTimestamp(),
+                        status: initialStatus,
+                        type: communityType,
+                        visibility: communityVisibility,
+                        category: communityType === "topic" ? communityCategory.trim() : "",
+                        profileId: newCommunityRef.id,
+                        leaderCount: 0,
+                        memberCount: 0,
+                        createdBy: user?.uid || "system_admin",
+                    });
+
+                    await batch.commit();
+                    created = true;
+
+                    logAuditTrailAction({
+                        adminId: user?.uid || "system_admin",
+                        adminName: user?.displayName || "Platform Administration",
+                        action: "community_created",
+                        category: "Communities & Hubs",
+                        details: `Created ${communityVisibility} ${communityType} community "${trimmedCommunityName}" (${resolvedRegionName}, ${resolvedStateName}, ${resolvedCountryName}) with status "${initialStatus}".`,
+                        targetObject: { id: newCommunityRef.id, name: trimmedCommunityName, type: "Community Hub" },
+                        metadata: {
+                            country: resolvedCountryName,
+                            state: resolvedStateName,
+                            region: resolvedRegionName,
+                            type: communityType,
+                            visibility: communityVisibility,
+                            status: initialStatus,
+                        },
+                    }).catch(() => {});
+                } catch (clientErr) {
+                    console.warn("Client writeBatch encountered error, falling back to server action:", clientErr);
+                }
+            }
+
+            // 2. Fallback path: Admin SDK Server Action
+            if (!created) {
+                const res = await createCommunityAction({
+                    name: trimmedCommunityName,
+                    type: communityType,
+                    visibility: communityVisibility,
+                    status: initialStatus,
+                    category: communityType === "topic" ? communityCategory.trim() : "",
+                    countryId: selectedCountryId,
+                    countryName: resolvedCountryName,
+                    isNewCountry,
+                    stateId: selectedStateId,
+                    stateName: resolvedStateName,
+                    isNewState,
+                    regionId: selectedRegionId,
+                    regionName: resolvedRegionName,
+                    isNewRegion,
+                    createdBy: user?.uid || "system_admin",
+                    adminName: user?.displayName || "Platform Administration",
+                });
+                if (!res.success) {
+                    throw new Error(res.error || "Could not create community.");
+                }
+            }
+
+            toast({
+                title: "Community Hub Created",
+                description: `"${trimmedCommunityName}" (${resolvedRegionName}, ${resolvedStateName}) has been added as ${initialStatus}.`,
+            });
+            resetForm();
+            setOpen(false);
+        } catch (error: any) {
+            toast({
+                title: "Error Creating Community",
+                description: error.message || "An unexpected error occurred.",
+                variant: "destructive",
+            });
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const statusOptions: { value: Community["status"]; label: string; activeClass: string; dotClass: string }[] = [
+        {
+            value: "inactive",
+            label: "Inactive",
+            activeClass: "border-slate-500 bg-slate-500/15 text-slate-800 dark:text-slate-100 ring-2 ring-slate-500/20",
+            dotClass: "bg-slate-500",
+        },
+        {
+            value: "active",
+            label: "Active",
+            activeClass: "border-emerald-500 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 ring-2 ring-emerald-500/20",
+            dotClass: "bg-emerald-500",
+        },
+        {
+            value: "pending",
+            label: "Pending",
+            activeClass: "border-amber-500 bg-amber-500/15 text-amber-800 dark:text-amber-200 ring-2 ring-amber-500/20",
+            dotClass: "bg-amber-500",
+        },
+        {
+            value: "under construction",
+            label: "Under Construction",
+            activeClass: "border-orange-500 bg-orange-500/15 text-orange-800 dark:text-orange-200 ring-2 ring-orange-500/20",
+            dotClass: "bg-orange-500",
+        },
+    ];
 
     return (
         <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
-                <Button variant="outline" disabled={loading}>
+                <Button
+                    size="sm"
+                    disabled={loading}
+                    className="bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-bold shadow-sm border-0"
+                >
                     {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <PlusCircle className="mr-2 h-4 w-4" />}
                     Create Community
                 </Button>
             </DialogTrigger>
-            <DialogContent className="sm:max-w-lg">
-                <DialogHeader>
-                    <DialogTitle>Create Community</DialogTitle>
-                    <DialogDescription>
-                        Create a new community and its associated locations if they don't exist.
+            <DialogContent className="sm:max-w-2xl p-0 overflow-hidden border-2 border-emerald-500/30 shadow-2xl gap-0 [&>button]:text-white [&>button]:hover:bg-white/20 [&>button]:rounded-full [&>button]:p-1.5 [&>button]:opacity-95">
+                {/* Colorful Gradient Header */}
+                <DialogHeader className="bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-700 px-6 py-5 text-left text-white">
+                    <div className="flex items-center gap-2 text-emerald-100 text-[10px] font-black uppercase tracking-widest mb-1">
+                        <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+                        Territories & Hub Governance
+                    </div>
+                    <DialogTitle className="text-xl sm:text-2xl font-black text-white flex items-center gap-2.5">
+                        <span className="inline-flex p-2 rounded-xl bg-white/15 border border-white/25 shadow-sm">
+                            <Globe className="h-5 w-5 text-white" />
+                        </span>
+                        Create New Community Hub
+                    </DialogTitle>
+                    <DialogDescription className="text-emerald-50/90 text-xs sm:text-sm pt-0.5">
+                        Configure hub classification, visibility, and geographic jurisdiction. You can select existing regions or add new ones inline.
                     </DialogDescription>
                 </DialogHeader>
-                <ScrollArea className="max-h-[70vh] -mr-6">
-                    <div className="grid gap-4 py-4 pr-6">
-                        <div className="grid grid-cols-2 gap-4">
-                            <div className="space-y-2">
-                                <Label>Type *</Label>
-                                <Select onValueChange={(val: Community["type"]) => setCommunityType(val)} defaultValue={communityType}>
-                                    <SelectTrigger><SelectValue/></SelectTrigger>
-                                    <SelectContent>
-                                        {communityTypes.map((type) => (
-                                            <SelectItem key={type} value={type} className="capitalize">{type}</SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            </div>
-                            <div className="space-y-2">
-                                <Label>Visibility *</Label>
-                                <Select onValueChange={(val: Community["visibility"]) => setCommunityVisibility(val)} defaultValue={communityVisibility}>
-                                    <SelectTrigger><SelectValue/></SelectTrigger>
-                                    <SelectContent>
-                                        {communityVisibilities.map((visibility) => (
-                                            <SelectItem key={visibility} value={visibility} className="capitalize">{visibility}</SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            </div>
-                        </div>
-                        <div className="space-y-2">
-                            <Label htmlFor="category">Category (for Topic communities)</Label>
-                            <Input id="category" value={communityCategory} onChange={(e) => setCommunityCategory(e.target.value)} />
+
+                {/* Scrollable Body */}
+                <div className="max-h-[68vh] overflow-y-auto px-6 py-5 space-y-5 bg-background">
+                    {/* Section 1: Hub Type & Visibility Cards */}
+                    <div className="rounded-xl border border-indigo-500/20 bg-gradient-to-br from-indigo-500/[0.06] via-background to-purple-500/[0.06] p-4 space-y-4">
+                        <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+                            <Tag className="h-3.5 w-3.5" />
+                            1. Hub Classification & Visibility
                         </div>
 
-                        <Separator className="my-4" />
-                        
-                        <CommunitySelector 
-                            selection={communitySelection}
-                            onSelectionChange={setCommunitySelection}
-                            isLocationVerified={isLocationVerified}
-                            onVerificationChange={setIsLocationVerified}
-                        />
+                        {/* Type Selector Cards */}
+                        <div className="space-y-1.5">
+                            <Label className="text-xs font-bold text-foreground">Community Type *</Label>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                <button
+                                    type="button"
+                                    onClick={() => setCommunityType("geographic")}
+                                    className={cn(
+                                        "flex items-start gap-3 rounded-xl border-2 p-3 text-left transition-all",
+                                        communityType === "geographic"
+                                            ? "border-emerald-500 bg-emerald-500/10 ring-2 ring-emerald-500/20 shadow-sm"
+                                            : "border-border bg-card hover:border-emerald-500/40 hover:bg-emerald-500/5"
+                                    )}
+                                >
+                                    <div className={cn(
+                                        "p-2 rounded-lg shrink-0",
+                                        communityType === "geographic" ? "bg-emerald-600 text-white" : "bg-emerald-500/10 text-emerald-600"
+                                    )}>
+                                        <MapPin className="h-4 w-4" />
+                                    </div>
+                                    <div className="min-w-0 flex-1">
+                                        <div className="flex items-center justify-between">
+                                            <span className="text-sm font-bold text-foreground">Geographic Hub</span>
+                                            {communityType === "geographic" && <CheckCircle className="h-4 w-4 text-emerald-600 shrink-0" />}
+                                        </div>
+                                        <p className="text-[11px] text-muted-foreground leading-snug mt-0.5">
+                                            Town, village, or mapped civic territory
+                                        </p>
+                                    </div>
+                                </button>
+
+                                <button
+                                    type="button"
+                                    onClick={() => setCommunityType("topic")}
+                                    className={cn(
+                                        "flex items-start gap-3 rounded-xl border-2 p-3 text-left transition-all",
+                                        communityType === "topic"
+                                            ? "border-purple-500 bg-purple-500/10 ring-2 ring-purple-500/20 shadow-sm"
+                                            : "border-border bg-card hover:border-purple-500/40 hover:bg-purple-500/5"
+                                    )}
+                                >
+                                    <div className={cn(
+                                        "p-2 rounded-lg shrink-0",
+                                        communityType === "topic" ? "bg-purple-600 text-white" : "bg-purple-500/10 text-purple-600"
+                                    )}>
+                                        <Sparkles className="h-4 w-4" />
+                                    </div>
+                                    <div className="min-w-0 flex-1">
+                                        <div className="flex items-center justify-between">
+                                            <span className="text-sm font-bold text-foreground">Topic Hub</span>
+                                            {communityType === "topic" && <CheckCircle className="h-4 w-4 text-purple-600 shrink-0" />}
+                                        </div>
+                                        <p className="text-[11px] text-muted-foreground leading-snug mt-0.5">
+                                            Shared interest, trade, or regional group
+                                        </p>
+                                    </div>
+                                </button>
+                            </div>
+                        </div>
+
+                        {/* Topic Category (when Topic Hub is chosen) */}
+                        {communityType === "topic" && (
+                            <div className="rounded-xl border border-purple-500/30 bg-purple-500/5 p-3.5 space-y-2.5 animate-in fade-in slide-in-from-top-1 duration-150">
+                                <Label htmlFor="topic-category" className="text-xs font-bold text-purple-800 dark:text-purple-200">
+                                    Topic Category <span className="text-rose-500">*</span>
+                                </Label>
+                                <Input
+                                    id="topic-category"
+                                    value={communityCategory}
+                                    onChange={(e) => setCommunityCategory(e.target.value)}
+                                    placeholder="e.g., Local Heritage, Renewable Energy, Cycling Club..."
+                                    className="bg-background border-purple-500/30 focus-visible:ring-purple-500 h-9 text-sm"
+                                />
+                                <div className="flex flex-wrap gap-1.5">
+                                    {TOPIC_CATEGORY_SUGGESTIONS.map((cat) => (
+                                        <button
+                                            key={cat}
+                                            type="button"
+                                            onClick={() => setCommunityCategory(cat)}
+                                            className={cn(
+                                                "text-[11px] font-semibold px-2.5 py-0.5 rounded-full border transition-colors",
+                                                communityCategory === cat
+                                                    ? "bg-purple-600 text-white border-purple-600"
+                                                    : "bg-background hover:bg-purple-500/10 border-purple-500/30 text-purple-700 dark:text-purple-300"
+                                            )}
+                                        >
+                                            {cat}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Visibility Selector Cards */}
+                        <div className="space-y-1.5">
+                            <Label className="text-xs font-bold text-foreground">Directory Visibility *</Label>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                <button
+                                    type="button"
+                                    onClick={() => setCommunityVisibility("public")}
+                                    className={cn(
+                                        "flex items-start gap-3 rounded-xl border-2 p-3 text-left transition-all",
+                                        communityVisibility === "public"
+                                            ? "border-blue-500 bg-blue-500/10 ring-2 ring-blue-500/20 shadow-sm"
+                                            : "border-border bg-card hover:border-blue-500/40 hover:bg-blue-500/5"
+                                    )}
+                                >
+                                    <div className={cn(
+                                        "p-2 rounded-lg shrink-0",
+                                        communityVisibility === "public" ? "bg-blue-600 text-white" : "bg-blue-500/10 text-blue-600"
+                                    )}>
+                                        <Globe className="h-4 w-4" />
+                                    </div>
+                                    <div className="min-w-0 flex-1">
+                                        <div className="flex items-center justify-between">
+                                            <span className="text-sm font-bold text-foreground">Public</span>
+                                            {communityVisibility === "public" && <CheckCircle className="h-4 w-4 text-blue-600 shrink-0" />}
+                                        </div>
+                                        <p className="text-[11px] text-muted-foreground leading-snug mt-0.5">
+                                            Visible on maps & open to all residents
+                                        </p>
+                                    </div>
+                                </button>
+
+                                <button
+                                    type="button"
+                                    onClick={() => setCommunityVisibility("private")}
+                                    className={cn(
+                                        "flex items-start gap-3 rounded-xl border-2 p-3 text-left transition-all",
+                                        communityVisibility === "private"
+                                            ? "border-amber-500 bg-amber-500/10 ring-2 ring-amber-500/20 shadow-sm"
+                                            : "border-border bg-card hover:border-amber-500/40 hover:bg-amber-500/5"
+                                    )}
+                                >
+                                    <div className={cn(
+                                        "p-2 rounded-lg shrink-0",
+                                        communityVisibility === "private" ? "bg-amber-600 text-white" : "bg-amber-500/10 text-amber-600"
+                                    )}>
+                                        <Lock className="h-4 w-4" />
+                                    </div>
+                                    <div className="min-w-0 flex-1">
+                                        <div className="flex items-center justify-between">
+                                            <span className="text-sm font-bold text-foreground">Private</span>
+                                            {communityVisibility === "private" && <CheckCircle className="h-4 w-4 text-amber-600 shrink-0" />}
+                                        </div>
+                                        <p className="text-[11px] text-muted-foreground leading-snug mt-0.5">
+                                            Restricted access & invite-only membership
+                                        </p>
+                                    </div>
+                                </button>
+                            </div>
+                        </div>
                     </div>
-                </ScrollArea>
-                <DialogFooter>
-                    <Button type="button" variant="secondary" onClick={() => setOpen(false)}>
-                        Cancel
-                    </Button>
-                    <Button type="submit" onClick={onCreateCommunity} disabled={loading || !isLocationVerified}>
-                        {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <PlusCircle className="mr-2 h-4 w-4" />}
-                        Create
-                    </Button>
+
+                    {/* Section 2: Geographic Hierarchy & Hub Name */}
+                    <div className="rounded-xl border border-emerald-500/25 bg-gradient-to-br from-emerald-500/[0.07] via-background to-teal-500/[0.07] p-4 space-y-4">
+                        <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                                <Building2 className="h-3.5 w-3.5" />
+                                2. Jurisdiction & Community Name
+                            </div>
+                            <Badge variant="outline" className="text-[10px] border-emerald-500/30 text-emerald-700 dark:text-emerald-300 bg-emerald-500/5">
+                                Click any dropdown or + Add New
+                            </Badge>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                            <InlineLocationPicker
+                                stepNumber={1}
+                                label="Country"
+                                placeholder="Select Country..."
+                                items={countries}
+                                selectedId={selectedCountryId}
+                                onSelect={(id) => {
+                                    setSelectedCountryId(id);
+                                    setSelectedStateId("");
+                                    setIsNewState(false);
+                                    setNewStateName("");
+                                    setSelectedRegionId("");
+                                    setIsNewRegion(false);
+                                    setNewRegionName("");
+                                }}
+                                loading={locLoading.countries}
+                                isCreatingNew={isNewCountry}
+                                onToggleCreateNew={(creating) => {
+                                    setIsNewCountry(creating);
+                                    if (creating) {
+                                        setIsNewState(true);
+                                        setIsNewRegion(true);
+                                    } else {
+                                        setIsNewState(false);
+                                        setIsNewRegion(false);
+                                    }
+                                }}
+                                newValue={newCountryName}
+                                onNewValueChange={setNewCountryName}
+                                newPlaceholder="e.g., United Kingdom"
+                                accent="emerald"
+                            />
+
+                            <InlineLocationPicker
+                                stepNumber={2}
+                                label="State / Nation"
+                                placeholder={resolvedCountryName ? "Select State or Nation..." : "Select Country first"}
+                                items={states}
+                                selectedId={selectedStateId}
+                                onSelect={(id) => {
+                                    setSelectedStateId(id);
+                                    setSelectedRegionId("");
+                                    setIsNewRegion(false);
+                                    setNewRegionName("");
+                                }}
+                                loading={locLoading.states}
+                                disabled={!resolvedCountryName}
+                                isCreatingNew={isNewState}
+                                onToggleCreateNew={(creating) => {
+                                    setIsNewState(creating);
+                                    if (creating) {
+                                        setIsNewRegion(true);
+                                    } else if (regions.length > 0) {
+                                        setIsNewRegion(false);
+                                    }
+                                }}
+                                newValue={newStateName}
+                                onNewValueChange={setNewStateName}
+                                newPlaceholder="e.g., Scotland, England, Wales, Northern Ireland"
+                                accent="teal"
+                                emptyHint={!isNewCountry && states.length === 0 && !locLoading.states ? `No states recorded for ${resolvedCountryName} yet — enter a new one:` : undefined}
+                            />
+                        </div>
+
+                        <InlineLocationPicker
+                            stepNumber={3}
+                            label="Region / County / Council Area"
+                            placeholder={resolvedStateName ? "Select Region or County..." : "Select State / Nation first"}
+                            items={regions}
+                            selectedId={selectedRegionId}
+                            onSelect={(id) => setSelectedRegionId(id)}
+                            loading={locLoading.regions}
+                            disabled={!resolvedStateName}
+                            isCreatingNew={isNewRegion}
+                            onToggleCreateNew={setIsNewRegion}
+                            newValue={newRegionName}
+                            onNewValueChange={setNewRegionName}
+                            newPlaceholder="e.g., Stirling, Pembrokeshire, Cumbria, County Antrim..."
+                            accent="cyan"
+                            emptyHint={!isNewState && regions.length === 0 && !locLoading.regions && resolvedStateName ? `No regions recorded for ${resolvedStateName} yet — enter a new county/region:` : undefined}
+                        />
+
+                        {/* Step 4: New Community Hub Name */}
+                        <div className={cn("space-y-2 pt-1", !resolvedRegionName && "opacity-60")}>
+                            <div className="flex items-center justify-between gap-2">
+                                <Label htmlFor="new-hub-name-input" className="text-xs font-bold text-foreground flex items-center gap-2">
+                                    <span className="inline-flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-black bg-amber-500 text-white shadow-sm">
+                                        4
+                                    </span>
+                                    New Community Hub Name <span className="text-rose-500">*</span>
+                                </Label>
+                                {communityName.trim() && resolvedRegionName && (
+                                    duplicateExists ? (
+                                        <span className="text-[11px] font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1">
+                                            <AlertTriangle className="h-3 w-3" /> Already exists in {resolvedRegionName}
+                                        </span>
+                                    ) : (
+                                        <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+                                            <CheckCircle className="h-3 w-3" /> Available in {resolvedRegionName}
+                                        </span>
+                                    )
+                                )}
+                            </div>
+                            <Input
+                                id="new-hub-name-input"
+                                value={communityName}
+                                onChange={(e) => setCommunityName(e.target.value)}
+                                disabled={!resolvedRegionName}
+                                placeholder={resolvedRegionName ? `Enter town, village, or hub name in ${resolvedRegionName}...` : "Select or create a region above first..."}
+                                className="h-10 bg-background border-emerald-500/40 focus-visible:ring-emerald-500 font-semibold"
+                            />
+
+                            {!isNewRegion && resolvedRegionName && existingCommunitiesInRegion.length > 0 && (
+                                <div className="rounded-lg border border-border/80 bg-background/80 p-2.5 space-y-1.5">
+                                    <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                                        Existing Hubs in {resolvedRegionName} ({existingCommunitiesInRegion.length})
+                                    </p>
+                                    <div className="flex flex-wrap gap-1 max-h-16 overflow-y-auto">
+                                        {existingCommunitiesInRegion.slice(0, 18).map((hubName) => (
+                                            <Badge key={hubName} variant="secondary" className="text-[10px] font-medium py-0 h-5">
+                                                {hubName}
+                                            </Badge>
+                                        ))}
+                                        {existingCommunitiesInRegion.length > 18 && (
+                                            <Badge variant="outline" className="text-[10px] py-0 h-5">
+                                                +{existingCommunitiesInRegion.length - 18} more
+                                            </Badge>
+                                        )}
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+
+                    {/* Section 3: Launch Status & Live Preview */}
+                    <div className="rounded-xl border border-amber-500/25 bg-gradient-to-br from-amber-500/[0.06] via-background to-emerald-500/[0.05] p-4 space-y-3">
+                        <div className="flex items-center justify-between">
+                            <span className="text-xs font-black uppercase tracking-wider text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
+                                <ShieldCheck className="h-3.5 w-3.5" />
+                                3. Initial Launch Status
+                            </span>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                            {statusOptions.map((opt) => (
+                                <button
+                                    key={opt.value}
+                                    type="button"
+                                    onClick={() => setInitialStatus(opt.value)}
+                                    className={cn(
+                                        "flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-bold transition-all",
+                                        initialStatus === opt.value
+                                            ? opt.activeClass
+                                            : "border-border bg-card text-muted-foreground hover:text-foreground hover:border-foreground/30"
+                                    )}
+                                >
+                                    <span className={cn("h-2 w-2 rounded-full shrink-0", opt.dotClass)} />
+                                    <span className="truncate">{opt.label}</span>
+                                </button>
+                            ))}
+                        </div>
+
+                        {/* Live Breadcrumb Summary */}
+                        <div className="rounded-lg border border-emerald-500/25 bg-background/90 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <div className="flex flex-wrap items-center gap-1.5 font-medium text-muted-foreground">
+                                <span className={cn(resolvedCountryName && "text-foreground font-semibold")}>
+                                    {resolvedCountryName || "Country"}
+                                </span>
+                                <span>›</span>
+                                <span className={cn(resolvedStateName && "text-foreground font-semibold")}>
+                                    {resolvedStateName || "State"}
+                                </span>
+                                <span>›</span>
+                                <span className={cn(resolvedRegionName && "text-foreground font-semibold")}>
+                                    {resolvedRegionName || "Region"}
+                                </span>
+                                <span>›</span>
+                                <span className={cn(communityName.trim() ? "text-emerald-600 dark:text-emerald-400 font-black" : "italic")}>
+                                    {communityName.trim() || "New Hub Name"}
+                                </span>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                                <Badge variant="outline" className="capitalize text-[10px] border-indigo-500/30 text-indigo-600 dark:text-indigo-300">
+                                    {communityType}
+                                </Badge>
+                                <Badge variant="outline" className="capitalize text-[10px] border-blue-500/30 text-blue-600 dark:text-blue-300">
+                                    {communityVisibility}
+                                </Badge>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                {/* Footer */}
+                <DialogFooter className="bg-muted/40 border-t px-6 py-3.5 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <div className="text-xs text-muted-foreground font-medium">
+                        {isFormComplete ? (
+                            <span className="text-emerald-600 dark:text-emerald-400 font-bold flex items-center gap-1.5">
+                                <CheckCircle className="h-3.5 w-3.5" /> Ready to create community hub
+                            </span>
+                        ) : (
+                            <span>Select country, state, region, and enter a hub name</span>
+                        )}
+                    </div>
+                    <div className="flex items-center justify-end gap-2">
+                        <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={loading}>
+                            Cancel
+                        </Button>
+                        <Button
+                            type="button"
+                            onClick={onCreateCommunity}
+                            disabled={loading || !isFormComplete}
+                            className="bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-bold shadow-md border-0"
+                        >
+                            {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <PlusCircle className="mr-2 h-4 w-4" />}
+                            Create Community
+                        </Button>
+                    </div>
                 </DialogFooter>
             </DialogContent>
         </Dialog>
