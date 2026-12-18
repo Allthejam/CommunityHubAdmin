@@ -43,7 +43,7 @@ import {
     Tag,
     Building2,
 } from "lucide-react"
-import { collection, query, onSnapshot, serverTimestamp, doc, getDocs, where, limit, writeBatch, getDoc, updateDoc } from "firebase/firestore";
+import { collection, query, onSnapshot, serverTimestamp, doc, getDocs, where, limit, writeBatch, getDoc, updateDoc, addDoc, arrayUnion, increment } from "firebase/firestore";
 import { useToast } from "@/hooks/use-toast";
 
 import { Button } from "@/components/ui/button";
@@ -652,9 +652,9 @@ function CreateCommunityDialog() {
                     await batch.commit();
                     created = true;
 
-                    logAuditTrailAction({
+                    addDoc(collection(firestore, "audit_log"), {
                         adminId: user?.uid || "system_admin",
-                        adminName: user?.displayName || "Platform Administration",
+                        adminName: user?.displayName || user?.email || "Platform Administration",
                         action: "community_created",
                         category: "Communities & Hubs",
                         details: `Created ${communityVisibility} ${communityType} community "${trimmedCommunityName}" (${resolvedRegionName}, ${resolvedStateName}, ${resolvedCountryName}) with status "${initialStatus}".`,
@@ -667,6 +667,7 @@ function CreateCommunityDialog() {
                             visibility: communityVisibility,
                             status: initialStatus,
                         },
+                        timestamp: serverTimestamp(),
                     }).catch(() => {});
                 } catch (clientErr) {
                     console.warn("Client writeBatch encountered error, falling back to server action:", clientErr);
@@ -1398,8 +1399,29 @@ function ManageCommunitiesTable() {
     }));
   };
   
+    const logClientAudit = (params: {
+        action: string;
+        details: string;
+        targetId: string;
+        targetName: string;
+        metadata?: Record<string, any>;
+    }) => {
+        if (!db) return;
+        addDoc(collection(db, 'audit_log'), {
+            adminId: user?.uid || 'system_admin',
+            adminName: (userProfile as any)?.name || user?.displayName || user?.email || 'Platform Administration',
+            action: params.action,
+            category: 'Communities & Hubs',
+            details: params.details,
+            targetObject: { id: params.targetId, name: params.targetName, type: 'Community Hub' },
+            metadata: params.metadata || {},
+            timestamp: serverTimestamp(),
+        }).catch(() => {});
+    };
+
     const handleUpdateStatus = async (communityId: string, status: Community['status']) => {
         let updated = false;
+        const targetComm = allCommunities.find(c => c.id === communityId);
 
         // 1. Direct update via client Firestore instance using authenticated admin session
         if (db) {
@@ -1409,15 +1431,13 @@ function ManageCommunitiesTable() {
                     updatedAt: serverTimestamp()
                 });
                 updated = true;
-                logAuditTrailAction({
-                    adminId: user?.uid || 'system_admin',
-                    adminName: (userProfile as any)?.name || user?.displayName || 'Platform Administration',
+                logClientAudit({
                     action: `community_status_${status.replace(/\s+/g, '_')}`,
-                    category: 'Communities & Hubs',
-                    details: `Updated status of community "${communityId}" to "${status}".`,
-                    targetObject: { id: communityId, name: communityId, type: 'Community Hub' },
-                    metadata: { newStatus: status }
-                }).catch(() => {});
+                    details: `Updated status of community "${targetComm?.name || communityId}" to "${status}".`,
+                    targetId: communityId,
+                    targetName: targetComm?.name || communityId,
+                    metadata: { previousStatus: targetComm?.status, newStatus: status },
+                });
             } catch (clientErr) {
                 console.warn("Client direct update encountered error, falling back to server action:", clientErr);
             }
@@ -1449,21 +1469,67 @@ function ManageCommunitiesTable() {
         if (!selectedCommunity || !selectedUserForAppointment) return;
 
         setIsAppointing(true);
-        const result = await appointCommunityLeaderAction({
-            userId: selectedUserForAppointment,
-            communityId: selectedCommunity.id,
-            communityName: selectedCommunity.name,
-        });
-        setIsAppointing(false);
-        
-        if (result.success) {
-            toast({ title: "Leader Appointed", description: `User has been appointed as leader.` });
-            setIsAppointDialogOpen(false);
-            setSelectedUserForAppointment("");
-            setSelectedCommunity(null);
-        } else {
-            toast({ title: "Error", description: result.error, variant: "destructive" });
+        let appointed = false;
+        const chosenUser = allUsers.find(u => u.id === selectedUserForAppointment);
+
+        if (db) {
+            try {
+                const batch = writeBatch(db);
+                const userRef = doc(db, 'users', selectedUserForAppointment);
+                const commRef = doc(db, 'communities', selectedCommunity.id);
+
+                batch.update(userRef, {
+                    role: 'president',
+                    title: 'President',
+                    communityId: selectedCommunity.id,
+                    homeCommunityId: selectedCommunity.id,
+                    memberOf: arrayUnion(selectedCommunity.id),
+                    [`communityRoles.${selectedCommunity.id}`]: {
+                        role: 'president',
+                        title: 'President',
+                    },
+                    updatedAt: serverTimestamp(),
+                });
+
+                batch.update(commRef, {
+                    leaderCount: increment(1),
+                    status: 'active',
+                    updatedAt: serverTimestamp(),
+                });
+
+                await batch.commit();
+                appointed = true;
+
+                logClientAudit({
+                    action: 'community_leader_appointed',
+                    details: `Appointed "${chosenUser?.name || selectedUserForAppointment}" as leader of "${selectedCommunity.name}".`,
+                    targetId: selectedCommunity.id,
+                    targetName: selectedCommunity.name,
+                    metadata: { appointedUserId: selectedUserForAppointment, appointedUserName: chosenUser?.name },
+                });
+            } catch (clientErr) {
+                console.warn("Client leader appointment failed, falling back to server action:", clientErr);
+            }
         }
+
+        if (!appointed) {
+            const result = await appointCommunityLeaderAction({
+                userId: selectedUserForAppointment,
+                communityId: selectedCommunity.id,
+                communityName: selectedCommunity.name,
+            });
+            if (!result.success) {
+                setIsAppointing(false);
+                toast({ title: "Error", description: result.error || "Failed to appoint leader.", variant: "destructive" });
+                return;
+            }
+        }
+
+        setIsAppointing(false);
+        toast({ title: "Leader Appointed", description: `${chosenUser?.name || 'User'} has been appointed as leader of ${selectedCommunity.name}.` });
+        setIsAppointDialogOpen(false);
+        setSelectedUserForAppointment("");
+        setSelectedCommunity(null);
     };
     
     const handleRenameClick = (community: Community) => {
@@ -1473,22 +1539,48 @@ function ManageCommunitiesTable() {
     };
 
     const handleConfirmRename = async () => {
-        if (!communityToRename || !newCommunityName.trim()) {
+        const trimmedName = newCommunityName.trim();
+        if (!communityToRename || !trimmedName) {
             toast({ variant: 'destructive', title: "Invalid Name", description: "Please provide a new name." });
             return;
         }
         setIsRenaming(true);
-        const result = await renameCommunityAction({ communityId: communityToRename.id, newName: newCommunityName.trim() });
-        setIsRenaming(false);
-        
-        if (result.success) {
-            toast({ title: "Community Renamed", description: `"${communityToRename.name}" has been renamed to "${newCommunityName.trim()}".` });
-            setIsRenameDialogOpen(false);
-            setCommunityToRename(null);
-            setNewCommunityName("");
-        } else {
-            toast({ title: "Error", description: result.error, variant: "destructive" });
+        const oldName = communityToRename.name;
+        let updated = false;
+
+        if (db) {
+            try {
+                await updateDoc(doc(db, 'communities', communityToRename.id), {
+                    name: trimmedName,
+                    updatedAt: serverTimestamp(),
+                });
+                updated = true;
+                logClientAudit({
+                    action: 'community_renamed',
+                    details: `Renamed community "${oldName}" to "${trimmedName}".`,
+                    targetId: communityToRename.id,
+                    targetName: trimmedName,
+                    metadata: { previousName: oldName, newName: trimmedName },
+                });
+            } catch (clientErr) {
+                console.warn("Client rename failed, falling back to server action:", clientErr);
+            }
         }
+
+        if (!updated) {
+            const result = await renameCommunityAction({ communityId: communityToRename.id, newName: trimmedName });
+            if (!result.success) {
+                setIsRenaming(false);
+                toast({ title: "Error", description: result.error || "Failed to rename community.", variant: "destructive" });
+                return;
+            }
+        }
+
+        setIsRenaming(false);
+        toast({ title: "Community Renamed", description: `"${oldName}" has been renamed to "${trimmedName}".` });
+        setIsRenameDialogOpen(false);
+        setCommunityToRename(null);
+        setNewCommunityName("");
     };
     
     const handleChangeTypeClick = (community: Community) => {
@@ -1500,14 +1592,39 @@ function ManageCommunitiesTable() {
     const handleConfirmChangeType = async () => {
         if (!communityToChangeType) return;
         setIsChangingType(true);
-        const result = await updateCommunityTypeAction({ communityId: communityToChangeType.id, newType: newCommunityType });
-        setIsChangingType(false);
-        if (result.success) {
-            toast({ title: "Community Type Changed", description: `Type changed to ${newCommunityType}.` });
-            setIsChangeTypeOpen(false);
-        } else {
-            toast({ title: "Error", description: result.error, variant: "destructive" });
+        let updated = false;
+
+        if (db) {
+            try {
+                await updateDoc(doc(db, 'communities', communityToChangeType.id), {
+                    type: newCommunityType,
+                    updatedAt: serverTimestamp(),
+                });
+                updated = true;
+                logClientAudit({
+                    action: 'community_type_changed',
+                    details: `Changed community "${communityToChangeType.name}" type from "${communityToChangeType.type}" to "${newCommunityType}".`,
+                    targetId: communityToChangeType.id,
+                    targetName: communityToChangeType.name,
+                    metadata: { previousType: communityToChangeType.type, newType: newCommunityType },
+                });
+            } catch (clientErr) {
+                console.warn("Client type change failed, falling back to server action:", clientErr);
+            }
         }
+
+        if (!updated) {
+            const result = await updateCommunityTypeAction({ communityId: communityToChangeType.id, newType: newCommunityType });
+            if (!result.success) {
+                setIsChangingType(false);
+                toast({ title: "Error", description: result.error || "Failed to change community type.", variant: "destructive" });
+                return;
+            }
+        }
+
+        setIsChangingType(false);
+        toast({ title: "Community Type Changed", description: `Type changed to ${newCommunityType}.` });
+        setIsChangeTypeOpen(false);
     };
     
     const handleChangeVisibilityClick = (community: Community) => {
@@ -1519,14 +1636,39 @@ function ManageCommunitiesTable() {
         if (!communityToChangeVisibility) return;
         const newVisibility = communityToChangeVisibility.visibility === 'public' ? 'private' : 'public';
         setIsChangingVisibility(true);
-        const result = await updateCommunityVisibilityAction({ communityId: communityToChangeVisibility.id, newVisibility });
-        setIsChangingVisibility(false);
-        if (result.success) {
-            toast({ title: "Community Visibility Changed", description: `Visibility changed to ${newVisibility}.` });
-            setIsChangeVisibilityOpen(false);
-        } else {
-            toast({ title: "Error", description: result.error, variant: "destructive" });
+        let updated = false;
+
+        if (db) {
+            try {
+                await updateDoc(doc(db, 'communities', communityToChangeVisibility.id), {
+                    visibility: newVisibility,
+                    updatedAt: serverTimestamp(),
+                });
+                updated = true;
+                logClientAudit({
+                    action: 'community_visibility_changed',
+                    details: `Changed visibility of "${communityToChangeVisibility.name}" to "${newVisibility}".`,
+                    targetId: communityToChangeVisibility.id,
+                    targetName: communityToChangeVisibility.name,
+                    metadata: { previousVisibility: communityToChangeVisibility.visibility, newVisibility },
+                });
+            } catch (clientErr) {
+                console.warn("Client visibility change failed, falling back to server action:", clientErr);
+            }
         }
+
+        if (!updated) {
+            const result = await updateCommunityVisibilityAction({ communityId: communityToChangeVisibility.id, newVisibility });
+            if (!result.success) {
+                setIsChangingVisibility(false);
+                toast({ title: "Error", description: result.error || "Failed to change visibility.", variant: "destructive" });
+                return;
+            }
+        }
+
+        setIsChangingVisibility(false);
+        toast({ title: "Community Visibility Changed", description: `Visibility changed to ${newVisibility}.` });
+        setIsChangeVisibilityOpen(false);
     };
     
     const handleRevenueShareClick = (community: Community) => {
@@ -1539,17 +1681,40 @@ function ManageCommunitiesTable() {
     const handleConfirmRevenueShare = async () => {
         if (!communityForRevenue || !db) return;
         setIsSavingRevenue(true);
-        const leader = await getDocs(query(collection(db, "users"), where("communityId", "==", communityForRevenue.id), where("role", "==", "president"), limit(1)));
-        const leaderId = leader.empty ? null : leader.docs[0].id;
-        
-        const result = await runSetCommunityRevenueShare({ communityId: communityForRevenue.id, share: revenueShare, reason: revenueShareReason, leaderId });
-        setIsSavingRevenue(false);
-        if (result.success) {
-            toast({ title: "Success", description: "Revenue share has been updated."});
-            setIsRevenueDialogOpen(false);
-        } else {
-            toast({ title: "Error", description: result.error, variant: "destructive"});
+        let updated = false;
+
+        try {
+            await updateDoc(doc(db, 'communities', communityForRevenue.id), {
+                revenueShare,
+                revenueShareReason,
+                updatedAt: serverTimestamp(),
+            });
+            updated = true;
+            logClientAudit({
+                action: 'community_revenue_share_updated',
+                details: `Updated revenue share for "${communityForRevenue.name}" to ${revenueShare}%. Reason: ${revenueShareReason}`,
+                targetId: communityForRevenue.id,
+                targetName: communityForRevenue.name,
+                metadata: { revenueShare, reason: revenueShareReason },
+            });
+        } catch (clientErr) {
+            console.warn("Client revenue share update failed, falling back to server action:", clientErr);
         }
+
+        if (!updated) {
+            const leader = await getDocs(query(collection(db, "users"), where("communityId", "==", communityForRevenue.id), where("role", "==", "president"), limit(1)));
+            const leaderId = leader.empty ? null : leader.docs[0].id;
+            const result = await runSetCommunityRevenueShare({ communityId: communityForRevenue.id, share: revenueShare, reason: revenueShareReason, leaderId });
+            if (!result.success) {
+                setIsSavingRevenue(false);
+                toast({ title: "Error", description: result.error || "Failed to update revenue share.", variant: "destructive"});
+                return;
+            }
+        }
+
+        setIsSavingRevenue(false);
+        toast({ title: "Success", description: "Revenue share has been updated."});
+        setIsRevenueDialogOpen(false);
     };
 
     const handleTogglePosCardUnlocked = async (community: Community) => {
@@ -1563,15 +1728,13 @@ function ManageCommunitiesTable() {
                     updatedAt: serverTimestamp()
                 });
                 updated = true;
-                logAuditTrailAction({
-                    adminId: user?.uid || 'system_admin',
-                    adminName: (userProfile as any)?.name || user?.displayName || 'Platform Administration',
+                logClientAudit({
                     action: newUnlocked ? 'community_pos_card_unlocked' : 'community_pos_card_locked',
-                    category: 'Communities & Hubs',
                     details: `${newUnlocked ? 'Enabled' : 'Disabled'} POS QR/Card sample access override for community "${community.name}".`,
-                    targetObject: { id: community.id, name: community.name, type: 'Community Hub' },
-                    metadata: { posCardUnlockedOverride: newUnlocked }
-                }).catch(() => {});
+                    targetId: community.id,
+                    targetName: community.name,
+                    metadata: { posCardUnlockedOverride: newUnlocked },
+                });
                 toast({
                     title: newUnlocked ? 'POS Sample Access Enabled' : 'POS Sample Access Disabled',
                     description: `QR / Card payments for "${community.name}" are now ${newUnlocked ? 'unlocked for pilot testing (bypassing 3-subscription requirement)' : 'locked until 3 active business subscriptions are reached'}.`
@@ -1600,7 +1763,12 @@ function ManageCommunitiesTable() {
     };
 
     const handleImpersonateLeader = async (community: Community) => {
-        if (!userProfile?.permissions?.actionImpersonateLeader) {
+        const canImpersonate =
+            (userProfile as any)?.role === 'owner' ||
+            userProfile?.permissions?.actionImpersonateLeader ||
+            userProfile?.permissions?.actionImpersonateUser;
+
+        if (!canImpersonate) {
             toast({ title: "Permission Denied", description: "You do not have rights to impersonate community leaders.", variant: "destructive" });
             return;
         }
@@ -1617,17 +1785,36 @@ function ManageCommunitiesTable() {
             return;
         }
 
-        const result = await runImpersonateUser({
-            targetUserId: leader.id,
-            adminId: userProfile.id
-        });
-
-        if (result.success) {
-            toast({ title: "Leader Impersonation Active", description: `You are now browsing as ${leader.name} for ${community.name}. Redirecting...` });
-            window.location.href = `https://www.my-community-hub.co.uk/?impersonate=${leader.id}&scope=${community.id}`;
-        } else {
-            toast({ title: "Override Failed", description: result.error, variant: "destructive" });
+        let loggedViaClient = false;
+        if (db && user) {
+            try {
+                await addDoc(collection(db, 'audit_log'), {
+                    adminId: user.uid,
+                    adminNameSnapshot: (userProfile as any)?.name || user.displayName || user.email || 'Admin',
+                    action: 'user_impersonation_initiated',
+                    details: `Admin initiated leader impersonation of ${leader.name} (${leader.id}) for ${community.name}`,
+                    timestamp: serverTimestamp(),
+                    targetUser: { id: leader.id, name: leader.name },
+                });
+                loggedViaClient = true;
+            } catch (clientErr) {
+                console.warn("Client audit log for impersonation failed, trying server action:", clientErr);
+            }
         }
+
+        if (!loggedViaClient) {
+            const result = await runImpersonateUser({
+                targetUserId: leader.id,
+                adminId: userProfile?.id || user?.uid || 'system_admin'
+            });
+            if (!result.success) {
+                toast({ title: "Override Failed", description: result.error, variant: "destructive" });
+                return;
+            }
+        }
+
+        toast({ title: "Leader Impersonation Active", description: `You are now browsing as ${leader.name} for ${community.name}. Redirecting...` });
+        window.location.href = `https://www.my-community-hub.co.uk/?impersonate=${leader.id}&scope=${community.id}`;
     };
 
     // Calculate details for the Audit Snapshot
@@ -2692,6 +2879,33 @@ function BulkUpload() {
         
         setIsMigrating(true);
         try {
+            if (db) {
+                try {
+                    const [snap1, snap2] = await Promise.all([
+                        getDocs(query(collection(db, 'communities'), where('status', '==', 'pending'))),
+                        getDocs(query(collection(db, 'communities'), where('status', '==', 'Pending'))),
+                    ]);
+                    const refsMap = new Map<string, any>();
+                    snap1.docs.forEach((d) => refsMap.set(d.id, d.ref));
+                    snap2.docs.forEach((d) => refsMap.set(d.id, d.ref));
+                    const refs = Array.from(refsMap.values());
+
+                    const CHUNK = 450;
+                    for (let i = 0; i < refs.length; i += CHUNK) {
+                        const batch = writeBatch(db);
+                        refs.slice(i, i + CHUNK).forEach((ref) => {
+                            batch.update(ref, { status: 'inactive', updatedAt: serverTimestamp() });
+                        });
+                        await batch.commit();
+                    }
+
+                    toast({ title: "Migration Successful", description: `Successfully converted ${refs.length} communities to Inactive.` });
+                    return;
+                } catch (clientErr) {
+                    console.warn("Client migration failed, falling back to server action:", clientErr);
+                }
+            }
+
             const result = await runBulkUpdateCommunityStatus({ fromStatus: 'pending', toStatus: 'inactive' });
             if (result.success) {
                 toast({ title: "Migration Successful", description: `Successfully converted ${result.count} communities to Inactive.` });
@@ -2708,6 +2922,74 @@ function BulkUpload() {
     const handleRecalculateStats = async () => {
         setIsSyncingStats(true);
         try {
+            if (db) {
+                try {
+                    const [usersSnapshot, communitiesSnapshot] = await Promise.all([
+                        getDocs(collection(db, 'users')),
+                        getDocs(collection(db, 'communities')),
+                    ]);
+
+                    const memberCounts: Record<string, number> = {};
+                    const leaderCounts: Record<string, number> = {};
+
+                    usersSnapshot.docs.forEach((userDoc) => {
+                        const data = userDoc.data();
+                        const role = (data.role || '').toLowerCase();
+                        const isGlobalLeader = ['president', 'leader'].includes(role);
+                        const homeId = data.homeCommunityId || data.primaryHomeCommunityId;
+
+                        if (homeId) {
+                            memberCounts[homeId] = (memberCounts[homeId] || 0) + 1;
+                            if (isGlobalLeader) {
+                                leaderCounts[homeId] = (leaderCounts[homeId] || 0) + 1;
+                            }
+                        }
+
+                        if (data.communityRoles && typeof data.communityRoles === 'object') {
+                            Object.entries(data.communityRoles).forEach(([cid, roleData]: [string, any]) => {
+                                if (!cid || cid === homeId) return;
+                                const cRole = (roleData?.role || '').toLowerCase();
+                                memberCounts[cid] = (memberCounts[cid] || 0) + 1;
+                                if (['president', 'leader'].includes(cRole)) {
+                                    leaderCounts[cid] = (leaderCounts[cid] || 0) + 1;
+                                }
+                            });
+                        }
+                    });
+
+                    const CHUNK = 450;
+                    const commDocs = communitiesSnapshot.docs;
+                    for (let i = 0; i < commDocs.length; i += CHUNK) {
+                        const batch = writeBatch(db);
+                        commDocs.slice(i, i + CHUNK).forEach((cDoc) => {
+                            const cid = cDoc.id;
+                            const newMemberCount = memberCounts[cid] || 0;
+                            const newLeaderCount = leaderCounts[cid] || 0;
+                            const cData = cDoc.data();
+                            const payload: Record<string, any> = {
+                                memberCount: newMemberCount,
+                                leaderCount: newLeaderCount,
+                                lastStatsSync: serverTimestamp(),
+                                updatedAt: serverTimestamp(),
+                            };
+                            if (newLeaderCount === 0 && cData.status === 'active') {
+                                payload.status = 'inactive';
+                            }
+                            batch.update(cDoc.ref, payload);
+                        });
+                        await batch.commit();
+                    }
+
+                    toast({
+                        title: "Statistics Synchronized",
+                        description: `Recalculation complete. Synchronized stats for ${commDocs.length} community hubs.`,
+                    });
+                    return;
+                } catch (clientErr) {
+                    console.warn("Client stats sync failed, falling back to server action:", clientErr);
+                }
+            }
+
             const result = await recalculateCommunityCounts();
             if (result.success) {
                 toast({ title: "Statistics Synchronized", description: result.message });
