@@ -13,6 +13,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
+import { Slider } from '@/components/ui/slider';
 import {
   Dialog,
   DialogContent,
@@ -43,7 +44,6 @@ import {
   Search,
   CheckCircle2,
   ChevronDown,
-  Smartphone,
   ShieldCheck,
   Store,
   Bell,
@@ -54,6 +54,9 @@ import {
   X,
   ArrowRight,
   Megaphone,
+  Palette,
+  Droplets,
+  Film,
 } from 'lucide-react';
 
 export type PosterAccountTypeKey =
@@ -317,7 +320,6 @@ export type CanvasSizePreset = {
 };
 
 export const CANVAS_SIZE_PRESETS: CanvasSizePreset[] = [
-  // Print Presets
   {
     key: 'print_a3',
     category: 'print',
@@ -326,7 +328,7 @@ export const CANVAS_SIZE_PRESETS: CanvasSizePreset[] = [
     badge: 'A3 PRINT',
     orientation: 'portrait',
     aspectCss: '297 / 420',
-    previewMaxW: 'max-w-[760px]',
+    previewMaxW: 'max-w-[740px]',
     exportWidth: 2480,
     exportHeight: 3508,
     printPageCss: 'A3 portrait',
@@ -343,7 +345,7 @@ export const CANVAS_SIZE_PRESETS: CanvasSizePreset[] = [
     badge: 'A4 PRINT',
     orientation: 'portrait',
     aspectCss: '210 / 297',
-    previewMaxW: 'max-w-[720px]',
+    previewMaxW: 'max-w-[700px]',
     exportWidth: 1754,
     exportHeight: 2480,
     printPageCss: 'A4 portrait',
@@ -360,7 +362,7 @@ export const CANVAS_SIZE_PRESETS: CanvasSizePreset[] = [
     badge: 'A5 PRINT',
     orientation: 'portrait',
     aspectCss: '148 / 210',
-    previewMaxW: 'max-w-[640px]',
+    previewMaxW: 'max-w-[620px]',
     exportWidth: 1240,
     exportHeight: 1754,
     printPageCss: 'A5 portrait',
@@ -369,7 +371,6 @@ export const CANVAS_SIZE_PRESETS: CanvasSizePreset[] = [
     defaultIncludeQr: true,
     sourceTag: 'flyer_a5',
   },
-  // Social Media Presets
   {
     key: 'social_square',
     category: 'social',
@@ -378,7 +379,7 @@ export const CANVAS_SIZE_PRESETS: CanvasSizePreset[] = [
     badge: 'FB / IG 1:1',
     orientation: 'square',
     aspectCss: '1 / 1',
-    previewMaxW: 'max-w-[680px]',
+    previewMaxW: 'max-w-[660px]',
     exportWidth: 1080,
     exportHeight: 1080,
     defaultIncludeQr: false,
@@ -446,6 +447,7 @@ type ArtworkMode = 'gallery' | 'highstreet' | 'economy' | 'editorial';
 type CollageStyle = 'spotlight' | 'grid';
 type PosterLayoutMode = 'single' | 'multi';
 type SocialPlatformTab = 'facebook' | 'instagram' | 'linkedin' | 'whatsapp';
+type BackdropTheme = 'tinted' | 'dark' | 'cream' | 'white';
 
 type GalleryPhoto = {
   id: string;
@@ -463,10 +465,6 @@ type CommunityOption = {
   status?: string;
 };
 
-/**
- * Routes remote HTTP images through our same-origin /api/image-proxy so
- * html-to-image PNG export never encounters CORS canvas tainting.
- */
 function toExportSafeUrl(url: string): string {
   if (!url) return '';
   if (url.startsWith('data:') || url.startsWith('blob:') || url.startsWith('/')) {
@@ -493,13 +491,9 @@ function cleanGalleryTitle(rawDesc?: string, rawPath?: string): string {
       return cleaned.replace(/\b\w/g, (c) => c.toUpperCase());
     }
   }
-  return 'Marketing Gallery Image';
+  return 'Community Hub Feature';
 }
 
-/**
- * Renders a high-resolution (1024x1024) QR code offscreen with Error Correction Level H,
- * embeds the Community Hub logo in the center, and displays a strictly sized crisp <img>.
- */
 export function LogoQRCodeCanvas({
   url,
   darkColor = '#064e3b',
@@ -661,16 +655,15 @@ export function LogoQRCodeCanvas({
   );
 }
 
-/**
- * Adaptive 1-to-6 Image Collage Renderer (supports both Spotlight Hero+Mosaic and Balanced Even Grid).
- */
 function AdaptivePhotoCollage({
   photos,
   collageStyle,
+  isDarkTheme,
   className,
 }: {
   photos: GalleryPhoto[];
   collageStyle: CollageStyle;
+  isDarkTheme?: boolean;
   className?: string;
 }) {
   const count = Math.min(photos.length, 6);
@@ -678,17 +671,19 @@ function AdaptivePhotoCollage({
 
   if (count === 0) return null;
 
-  // 1 Single Image — Clean full-bleed frame
+  const frameClass = isDarkTheme
+    ? 'border-2 border-white/20 shadow-lg bg-slate-900/80'
+    : 'border-2 border-white shadow-md bg-white/85';
+
   if (count === 1) {
     return (
-      <div className={cn('w-full rounded-2xl overflow-hidden border-2 border-slate-100 shadow-sm bg-slate-100', className)}>
+      <div className={cn('w-full rounded-2xl overflow-hidden', frameClass, className)}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={toExportSafeUrl(items[0].url)} alt={items[0].label} className="w-full h-full object-cover" />
       </div>
     );
   }
 
-  // Balanced Even Grid mode (2, 3, 4, 5, 6 images)
   if (collageStyle === 'grid') {
     const gridCols =
       count === 2
@@ -702,7 +697,8 @@ function AdaptivePhotoCollage({
     return (
       <div
         className={cn(
-          'w-full rounded-2xl overflow-hidden border-2 border-slate-100 shadow-sm bg-slate-100 grid gap-1.5 p-1.5',
+          'w-full rounded-2xl overflow-hidden grid gap-1.5 p-1.5',
+          frameClass,
           gridCols,
           className
         )}
@@ -723,7 +719,6 @@ function AdaptivePhotoCollage({
     );
   }
 
-  // Spotlight Hero + Mosaic mode (1 large hero image + 1..5 supporting tiles)
   const gridSetup =
     count === 2
       ? 'grid-cols-12 grid-rows-1'
@@ -736,22 +731,9 @@ function AdaptivePhotoCollage({
       : 'grid-cols-12 grid-rows-3';
 
   const getSpanClass = (idx: number): string => {
-    if (count === 2) {
-      return idx === 0 ? 'col-span-7 row-span-1' : 'col-span-5 row-span-1';
-    }
-    if (count === 3) {
-      return idx === 0 ? 'col-span-7 row-span-2' : 'col-span-5 row-span-1';
-    }
-    if (count === 4) {
-      if (idx === 0) return 'col-span-7 row-span-2';
-      if (idx === 1) return 'col-span-5 row-span-1';
-      return 'col-span-2 first-of-type:col-span-3 row-span-1';
-    }
-    if (count === 5) {
-      if (idx === 0) return 'col-span-6 row-span-2';
-      return 'col-span-3 row-span-1';
-    }
-    // count === 6
+    if (count === 2) return idx === 0 ? 'col-span-7 row-span-1' : 'col-span-5 row-span-1';
+    if (count === 3) return idx === 0 ? 'col-span-7 row-span-2' : 'col-span-5 row-span-1';
+    if (count === 5) return idx === 0 ? 'col-span-6 row-span-2' : 'col-span-3 row-span-1';
     if (idx === 0) return 'col-span-6 row-span-3';
     if (idx === 1) return 'col-span-6 row-span-1';
     return 'col-span-3 row-span-1';
@@ -760,7 +742,8 @@ function AdaptivePhotoCollage({
   return (
     <div
       className={cn(
-        'w-full rounded-2xl overflow-hidden border-2 border-slate-100 shadow-sm bg-slate-100 grid gap-1.5 p-1.5',
+        'w-full rounded-2xl overflow-hidden grid gap-1.5 p-1.5',
+        frameClass,
         gridSetup,
         className
       )}
@@ -792,20 +775,17 @@ const BUILTIN_ARTWORK_PHOTOS: GalleryPhoto[] = [
   {
     id: 'builtin-highstreet',
     url: '/marketing/town-high-street.jpg',
-    label: 'UK Market Town High Street (Custom Art)',
+    label: 'UK Market Town High Street',
     isBuiltin: true,
   },
   {
     id: 'builtin-economy',
     url: '/marketing/connected-local-economy.jpg',
-    label: 'Connected Local Economy & Courier (Custom Art)',
+    label: 'Connected Local Economy & Courier',
     isBuiltin: true,
   },
 ];
 
-/**
- * Generates platform-tailored social media post copy, headline, and hashtags.
- */
 function buildDefaultSocialCopy(params: {
   platform: SocialPlatformTab;
   account: PosterAccountConfig;
@@ -854,12 +834,33 @@ function buildDefaultSocialCopy(params: {
     };
   }
 
-  // Default: Facebook Post / Ad
   return {
     headline,
     body: `📍 ${headline}\n\n${account.defaultSubheadline(townName || undefined)}\n\nWhat’s inside Community Hub:\n✅ ${account.bullets[0]}\n✅ ${account.bullets[1]}\n✅ ${account.bullets[2]}\n✅ ${account.bullets[3]}\n\n👇 Click below to get started in under a minute:\n${signupUrl}`,
     hashtags: `${placeTag}${regionTag}#CommunityHub #SupportLocal #ShopLocalUK #LocalCommunity #UKTowns`.trim(),
   };
+}
+
+/**
+ * Extracts a clean, punchy 2-sentence narrative summary from the Primary Post Copy
+ * so the additive Spotlight Banner on A3/A4/A5 posters stays punchy alongside the Original Headline, Subtitle, Bullets & Photo Strip.
+ */
+function formatAdditiveSpotlightExcerpt(rawBody: string, signupUrl: string): string {
+  const withoutUrl = rawBody
+    .split('\n')
+    .filter((line) => {
+      const t = line.trim();
+      if (!t) return false;
+      if (t.includes('http://') || t.includes('https://') || t.includes('my-community-hub.co.uk')) return false;
+      if (t.startsWith('👇') || t.startsWith('👉') || t.startsWith('📲')) return false;
+      return true;
+    })
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!withoutUrl) return signupUrl;
+  return withoutUrl.length > 260 ? `${withoutUrl.slice(0, 257)}...` : withoutUrl;
 }
 
 export interface QRPosterStudioProps {
@@ -881,24 +882,43 @@ export function QRPosterStudio({
   const db = useFirestore();
   const { toast } = useToast();
 
-  // Base site URL & source tracking
   const [baseUrl, setBaseUrl] = React.useState('https://www.my-community-hub.co.uk');
   const [includeSourceTag, setIncludeSourceTag] = React.useState(true);
 
-  // Canvas Size Preset (Print A3/A4/A5 + Social Square/Portrait/Landscape/Story/Cover)
   const [sizeKey, setSizeKey] = React.useState<CanvasSizeKey>('print_a4');
   const activeSizePreset =
     CANVAS_SIZE_PRESETS.find((s) => s.key === sizeKey) || CANVAS_SIZE_PRESETS[1];
 
-  // Include QR Code Toggle (Yes for Print Posters by default; No for Social Ads by default, user-overridable anytime!)
   const [includeQrCode, setIncludeQrCode] = React.useState<boolean>(true);
+
+  // Visual Richness Layers (Backdrop Theme + Faded Background Watermark + Extra Database Photo Strip + Additive Ad Spotlight)
+  const [backdropTheme, setBackdropTheme] = React.useState<BackdropTheme>('tinted');
+  const [watermarkEnabled, setWatermarkEnabled] = React.useState<boolean>(true);
+  const [watermarkOpacity, setWatermarkOpacity] = React.useState<number>(15);
+  const [watermarkPhotoId, setWatermarkPhotoId] = React.useState<string>('builtin-highstreet');
+  const [includePhotoStrip, setIncludePhotoStrip] = React.useState<boolean>(true);
+  const [photoStripIds, setPhotoStripIds] = React.useState<string[]>([]);
+  const [includeAdCopyOnPoster, setIncludeAdCopyOnPoster] = React.useState<boolean>(true);
+
+  // Gallery modal mode: picking for 'hero' collage, 'strip' 4-photo ribbon, or 'watermark' background
+  const [galleryPickerTarget, setGalleryPickerTarget] = React.useState<'hero' | 'strip' | 'watermark'>('hero');
+  const [galleryModalOpen, setGalleryModalOpen] = React.useState(false);
+  const [gallerySearch, setGallerySearch] = React.useState('');
 
   const handleSelectSizePreset = (preset: CanvasSizePreset) => {
     setSizeKey(preset.key);
     setIncludeQrCode(preset.defaultIncludeQr);
-    // Multi-QR noticeboard requires QR codes & suits portrait/tall layouts
     if (!preset.defaultIncludeQr || preset.orientation === 'landscape') {
       setLayoutMode('single');
+    }
+    if (preset.category === 'social') {
+      // Keep social ads sharp and uncluttered by default (can still toggle on manually)
+      setIncludePhotoStrip(false);
+      setIncludeAdCopyOnPoster(false);
+    } else {
+      // Print A3/A4 posters default to rich, full-bodied visual density
+      setIncludePhotoStrip(preset.key !== 'print_a5');
+      setIncludeAdCopyOnPoster(true);
     }
   };
 
@@ -994,7 +1014,6 @@ export function QRPosterStudio({
     return POSTER_ACCOUNT_CONFIGS;
   }, [mode]);
 
-  // Layout & Account selection
   const [layoutMode, setLayoutMode] = React.useState<PosterLayoutMode>('single');
   const [selectedAccountKey, setSelectedAccountKey] =
     React.useState<PosterAccountTypeKey>('personal');
@@ -1002,15 +1021,26 @@ export function QRPosterStudio({
     mode === 'leader' ? ['personal', 'business', 'enterprise'] : ['personal', 'business', 'leader']
   );
 
-  // Artwork & Marketing Image Gallery state (supports 1 single image OR 2..6 image collage!)
+  // Artwork & Marketing Image Gallery state
   const [artworkMode, setArtworkMode] = React.useState<ArtworkMode>('gallery');
   const [collageStyle, setCollageStyle] = React.useState<CollageStyle>('spotlight');
   const [galleryPhotos, setGalleryPhotos] = React.useState<GalleryPhoto[]>([]);
   const [selectedCollageIds, setSelectedCollageIds] = React.useState<string[]>([]);
-  const [galleryModalOpen, setGalleryModalOpen] = React.useState(false);
-  const [gallerySearch, setGallerySearch] = React.useState('');
 
   React.useEffect(() => {
+    const initFromList = (combined: GalleryPhoto[]) => {
+      setGalleryPhotos(combined);
+      setSelectedCollageIds((prev) =>
+        prev.length > 0 ? prev : combined.slice(0, Math.min(4, combined.length)).map((p) => p.id)
+      );
+      setPhotoStripIds((prev) => {
+        if (prev.length > 0) return prev;
+        // Pick photos offset from the top 4 if possible so the extra strip shows even more database images!
+        const offset = combined.length >= 8 ? combined.slice(4, 8) : combined.slice(0, Math.min(4, combined.length));
+        return offset.map((p) => p.id);
+      });
+    };
+
     if (initialGalleryImages && initialGalleryImages.length > 0) {
       const mapped: GalleryPhoto[] = initialGalleryImages
         .filter((img) => !!img.url)
@@ -1019,17 +1049,12 @@ export function QRPosterStudio({
           url: img.url,
           label: cleanGalleryTitle(img.description, img.path),
         }));
-      const combined = [...mapped, ...BUILTIN_ARTWORK_PHOTOS];
-      setGalleryPhotos(combined);
-      setSelectedCollageIds((prev) =>
-        prev.length > 0 ? prev : combined.slice(0, 4).map((p) => p.id)
-      );
+      initFromList([...mapped, ...BUILTIN_ARTWORK_PHOTOS]);
       return;
     }
 
     if (!db) {
-      setGalleryPhotos(BUILTIN_ARTWORK_PHOTOS);
-      setSelectedCollageIds(BUILTIN_ARTWORK_PHOTOS.map((p) => p.id));
+      initFromList(BUILTIN_ARTWORK_PHOTOS);
       return;
     }
 
@@ -1048,16 +1073,9 @@ export function QRPosterStudio({
           })
           .filter((p) => !!p.url);
 
-        const combined = [...dbPhotos, ...BUILTIN_ARTWORK_PHOTOS];
-        setGalleryPhotos(combined);
-        setSelectedCollageIds((prev) =>
-          prev.length > 0 ? prev : combined.slice(0, Math.min(4, combined.length)).map((p) => p.id)
-        );
+        initFromList([...dbPhotos, ...BUILTIN_ARTWORK_PHOTOS]);
       },
-      () => {
-        setGalleryPhotos(BUILTIN_ARTWORK_PHOTOS);
-        setSelectedCollageIds(BUILTIN_ARTWORK_PHOTOS.map((p) => p.id));
-      }
+      () => initFromList(BUILTIN_ARTWORK_PHOTOS)
     );
     return () => unsub();
   }, [db, initialGalleryImages]);
@@ -1076,7 +1094,7 @@ export function QRPosterStudio({
   const [customHeadline, setCustomHeadline] = React.useState('');
   const [customSubheadline, setCustomSubheadline] = React.useState('');
   const [footerCallout, setFooterCallout] = React.useState(
-    'Trusted UK Digital Town Square • Available on Mobile, Tablet & Desktop'
+    'Open your phone camera and point it at the QR code — no app store search required.'
   );
 
   React.useEffect(() => {
@@ -1109,7 +1127,6 @@ export function QRPosterStudio({
     }
   }, [layoutMode, includeQrCode, activeAccountConfig, townDisplayName]);
 
-  // Build final signup URL for a given account config + optional source tag
   const buildSignupUrl = React.useCallback(
     (config: PosterAccountConfig, customSource?: string) => {
       const cleanBase = baseUrl.trim().replace(/\/+$/, '') || 'https://www.my-community-hub.co.uk';
@@ -1126,9 +1143,6 @@ export function QRPosterStudio({
     },
     [baseUrl, activeCommunity?.id, includeSourceTag, activeSizePreset.sourceTag]
   );
-
-  // Option on A3, A4, A5 print posters to render the Advert Headline / Hook & Primary Post Copy directly on the poster
-  const [includeAdCopyOnPoster, setIncludeAdCopyOnPoster] = React.useState<boolean>(false);
 
   // Social Media Ad Copy Generator State
   const [socialPlatform, setSocialPlatform] = React.useState<SocialPlatformTab>('facebook');
@@ -1169,7 +1183,7 @@ export function QRPosterStudio({
     });
   };
 
-  // High-res PNG export of the entire graphic canvas + standalone QR PNG export
+  // High-res PNG export
   const posterNodeRef = React.useRef<HTMLDivElement | null>(null);
   const qrDataUrlMapRef = React.useRef<Record<string, string>>({});
   const [isExportingGraphic, setIsExportingGraphic] = React.useState(false);
@@ -1179,12 +1193,21 @@ export function QRPosterStudio({
     if (!node) return;
     setIsExportingGraphic(true);
     try {
+      const bgHex =
+        backdropTheme === 'dark'
+          ? '#06141f'
+          : backdropTheme === 'cream'
+          ? '#fdfaf3'
+          : backdropTheme === 'tinted'
+          ? '#f2faf7'
+          : '#FFFFFF';
+
       const pngDataUrl = await toPng(node, {
         cacheBust: true,
         canvasWidth: activeSizePreset.exportWidth,
         canvasHeight: activeSizePreset.exportHeight,
         pixelRatio: 1,
-        backgroundColor: '#FFFFFF',
+        backgroundColor: bgHex,
       });
       const a = document.createElement('a');
       const slugTown = (townDisplayName || 'community-hub')
@@ -1236,7 +1259,7 @@ export function QRPosterStudio({
     });
   };
 
-  // Gallery selection handlers (1 to 6 photos!)
+  // Gallery selection handlers
   const handleToggleCollagePhoto = (id: string) => {
     setArtworkMode('gallery');
     setSelectedCollageIds((prev) => {
@@ -1245,14 +1268,34 @@ export function QRPosterStudio({
         return prev.filter((item) => item !== id);
       }
       if (prev.length >= 6) {
-        toast({
-          title: 'Maximum 6 Collage Images',
-          description: 'Replaced the oldest image to keep the collage crisp (up to 6 photos).',
-        });
         return [...prev.slice(1), id];
       }
       return [...prev, id];
     });
+  };
+
+  const handleToggleStripPhoto = (id: string) => {
+    setIncludePhotoStrip(true);
+    setPhotoStripIds((prev) => {
+      if (prev.includes(id)) {
+        if (prev.length <= 2) return prev;
+        return prev.filter((item) => item !== id);
+      }
+      if (prev.length >= 4) {
+        return [...prev.slice(1), id];
+      }
+      return [...prev, id];
+    });
+  };
+
+  const handleShufflePhotoStrip = () => {
+    if (galleryPhotos.length === 0) return;
+    // Prefer photos not currently in top hero collage when enough exist
+    const nonHero = galleryPhotos.filter((p) => !selectedCollageIds.includes(p.id));
+    const pool = nonHero.length >= 4 ? nonHero : galleryPhotos;
+    const shuffled = [...pool].sort(() => Math.random() - 0.5);
+    setPhotoStripIds(shuffled.slice(0, Math.min(4, shuffled.length)).map((p) => p.id));
+    setIncludePhotoStrip(true);
   };
 
   const handleSetSingleImage = (id?: string) => {
@@ -1282,10 +1325,18 @@ export function QRPosterStudio({
           label: file.name.replace(/\.[^/.]+$/, ''),
         };
         setGalleryPhotos((prev) => [newPhoto, ...prev]);
-        setSelectedCollageIds((prev) =>
-          prev.length >= 6 ? [newPhoto.id, ...prev.slice(0, 5)] : [...prev, newPhoto.id]
-        );
-        setArtworkMode('gallery');
+        if (galleryPickerTarget === 'watermark') {
+          setWatermarkPhotoId(newPhoto.id);
+          setWatermarkEnabled(true);
+        } else if (galleryPickerTarget === 'strip') {
+          setPhotoStripIds((prev) => [newPhoto.id, ...prev.slice(0, 3)]);
+          setIncludePhotoStrip(true);
+        } else {
+          setSelectedCollageIds((prev) =>
+            prev.length >= 6 ? [newPhoto.id, ...prev.slice(0, 5)] : [...prev, newPhoto.id]
+          );
+          setArtworkMode('gallery');
+        }
       };
       reader.readAsDataURL(file);
     });
@@ -1319,6 +1370,21 @@ export function QRPosterStudio({
     return BUILTIN_ARTWORK_PHOTOS.slice(0, 1);
   }, [selectedCollageIds, galleryPhotos]);
 
+  const activeStripPhotos = React.useMemo(() => {
+    const chosen = photoStripIds
+      .map((id) => galleryPhotos.find((p) => p.id === id))
+      .filter((p): p is GalleryPhoto => !!p);
+    if (chosen.length > 0) return chosen.slice(0, 4);
+    return galleryPhotos.slice(0, 4);
+  }, [photoStripIds, galleryPhotos]);
+
+  const activeWatermarkUrl = React.useMemo(() => {
+    if (watermarkPhotoId === 'hub-crest') return '/marketing/hub-logo.png';
+    const found = galleryPhotos.find((p) => p.id === watermarkPhotoId);
+    if (found) return toExportSafeUrl(found.url);
+    return '/marketing/town-high-street.jpg';
+  }, [watermarkPhotoId, galleryPhotos]);
+
   const multiConfigs = React.useMemo(
     () =>
       multiAccountKeys
@@ -1336,21 +1402,92 @@ export function QRPosterStudio({
   const isSquare = activeSizePreset.orientation === 'square';
   const isTallStory = activeSizePreset.orientation === 'tall';
   const isA5 = activeSizePreset.key === 'print_a5';
+  const isDarkTheme = backdropTheme === 'dark';
 
-  // Reusable Hero Artwork renderer across orientations
+  // Theme surface styling tokens so every card, badge, and headline pops!
+  const canvasBackdropClass =
+    backdropTheme === 'dark'
+      ? 'bg-gradient-to-br from-slate-950 via-emerald-950 to-slate-900 text-white'
+      : backdropTheme === 'cream'
+      ? 'bg-gradient-to-br from-amber-50 via-[#fdfaf2] to-emerald-50/70 text-slate-900'
+      : backdropTheme === 'tinted'
+      ? 'bg-gradient-to-br from-emerald-50/90 via-teal-50/50 to-amber-50/80 text-slate-900'
+      : 'bg-white text-slate-900';
+
+  const cardSurfaceClass = isDarkTheme
+    ? 'bg-slate-900/85 border-white/20 text-slate-100 shadow-md backdrop-blur-[1px]'
+    : backdropTheme === 'white'
+    ? 'bg-slate-50/95 border-slate-200/90 text-slate-800 shadow-xs'
+    : 'bg-white/90 border-emerald-900/15 text-slate-800 shadow-sm backdrop-blur-[1px]';
+
+  const headlineTextClass = isDarkTheme ? 'text-white drop-shadow-xs' : 'text-slate-900';
+  const subheadlineTextClass = isDarkTheme ? 'text-emerald-100/90' : 'text-slate-700';
+
+  const directPosterSignupUrl = buildSignupUrl(activeAccountConfig);
+  const shortReadableSignupUrl = directPosterSignupUrl.replace(/^https?:\/\/(www\.)?/, '');
+  const spotlightExcerpt = React.useMemo(
+    () => formatAdditiveSpotlightExcerpt(socialAdBody, directPosterSignupUrl),
+    [socialAdBody, directPosterSignupUrl]
+  );
+
+  // Dynamic Hero height calculation based on how many additive sections are enabled on portrait sheets
+  const extraLayersCount =
+    (includePhotoStrip && !isLandscape ? 1 : 0) +
+    (includeAdCopyOnPoster && !isLandscape ? 1 : 0);
+
+  const portraitHeroHeight = isTallStory
+    ? extraLayersCount === 2
+      ? 'h-[175px]'
+      : extraLayersCount === 1
+      ? 'h-[210px]'
+      : 'h-[255px]'
+    : isSquare
+    ? extraLayersCount >= 1
+      ? 'h-[155px]'
+      : includeQrCode
+      ? 'h-[195px]'
+      : 'h-[250px]'
+    : isA5
+    ? extraLayersCount === 2
+      ? 'h-[108px]'
+      : extraLayersCount === 1
+      ? 'h-[128px]'
+      : 'h-[155px]'
+    : /* A3 & A4 Portrait */
+    extraLayersCount === 2
+    ? layoutMode === 'multi' && includeQrCode
+      ? 'h-[118px]'
+      : 'h-[138px]'
+    : extraLayersCount === 1
+    ? layoutMode === 'multi' && includeQrCode
+      ? 'h-[140px]'
+      : 'h-[168px]'
+    : includeQrCode
+    ? layoutMode === 'single'
+      ? 'h-[195px]'
+      : 'h-[170px]'
+    : 'h-[250px]';
+
   const renderArtworkBlock = (heightClass: string) => {
     if (artworkMode === 'gallery') {
       return (
         <AdaptivePhotoCollage
           photos={activeCollagePhotos}
           collageStyle={collageStyle}
+          isDarkTheme={isDarkTheme}
           className={heightClass}
         />
       );
     }
     if (artworkMode === 'highstreet') {
       return (
-        <div className={cn('w-full rounded-2xl overflow-hidden border-2 border-slate-100 shadow-sm relative', heightClass)}>
+        <div
+          className={cn(
+            'w-full rounded-2xl overflow-hidden relative shadow-md',
+            isDarkTheme ? 'border-2 border-white/20' : 'border-2 border-white',
+            heightClass
+          )}
+        >
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/marketing/town-high-street.jpg" alt="UK Market Town High Street" className="w-full h-full object-cover" />
         </div>
@@ -1358,7 +1495,13 @@ export function QRPosterStudio({
     }
     if (artworkMode === 'economy') {
       return (
-        <div className={cn('w-full rounded-2xl overflow-hidden border-2 border-slate-100 shadow-sm relative', heightClass)}>
+        <div
+          className={cn(
+            'w-full rounded-2xl overflow-hidden relative shadow-md',
+            isDarkTheme ? 'border-2 border-white/20' : 'border-2 border-white',
+            heightClass
+          )}
+        >
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/marketing/connected-local-economy.jpg" alt="Connected Local Community" className="w-full h-full object-cover" />
         </div>
@@ -1367,22 +1510,25 @@ export function QRPosterStudio({
     return (
       <div
         className={cn(
-          'w-full rounded-2xl border-2 border-emerald-200 bg-gradient-to-br from-emerald-50 via-teal-50 to-amber-50 p-4 flex flex-col justify-center items-center text-center',
+          'w-full rounded-2xl border-2 p-4 flex flex-col justify-center items-center text-center',
+          isDarkTheme
+            ? 'border-emerald-400/30 bg-slate-900/80 text-white'
+            : 'border-emerald-200 bg-white/90 text-slate-900',
           heightClass
         )}
       >
-        <div className="flex flex-wrap items-center justify-center gap-1.5 mb-2">
-          <span className="px-2.5 py-0.5 rounded-full bg-emerald-700 text-white text-[9.5px] font-black uppercase tracking-widest">
+        <div className="flex flex-wrap items-center justify-center gap-1.5 mb-1.5">
+          <span className="px-2.5 py-0.5 rounded-full bg-emerald-700 text-white text-[9px] font-black uppercase tracking-widest">
             8:00 AM Daily Briefing
           </span>
-          <span className="px-2.5 py-0.5 rounded-full bg-amber-600 text-white text-[9.5px] font-black uppercase tracking-widest">
+          <span className="px-2.5 py-0.5 rounded-full bg-amber-600 text-white text-[9px] font-black uppercase tracking-widest">
             Virtual High Street
           </span>
-          <span className="px-2.5 py-0.5 rounded-full bg-teal-700 text-white text-[9.5px] font-black uppercase tracking-widest">
+          <span className="px-2.5 py-0.5 rounded-full bg-teal-700 text-white text-[9px] font-black uppercase tracking-widest">
             Civil Resilience
           </span>
         </div>
-        <p className="text-base sm:text-lg font-black text-slate-900 tracking-tight">
+        <p className="text-base font-black tracking-tight">
           {activeCommunity
             ? `Built for ${activeCommunity.name} Residents, Independent Shops & Local Groups`
             : 'Built for UK Towns, Villages, Independent Shops & Community Leaders'}
@@ -1397,7 +1543,6 @@ export function QRPosterStudio({
 
   return (
     <div className="space-y-6">
-      {/* Dynamic Print Stylesheet supporting A3, A4, and A5 exact physical dimensions */}
       <style
         dangerouslySetInnerHTML={{
           __html: `
@@ -1457,8 +1602,8 @@ export function QRPosterStudio({
             )}
           </h1>
           <p className="text-muted-foreground text-sm max-w-3xl leading-relaxed">
-            Design <strong className="text-foreground">A3, A4 & A5 print posters</strong> with center-logo QR codes, or switch to{' '}
-            <strong className="text-foreground">Facebook, Instagram, LinkedIn & Story ad sizes</strong> with single or multi-image gallery collages, optional QR toggle, and ready-to-paste ad copy.
+            Create high-impact <strong className="text-foreground">A3, A4 & A5 posters</strong> and{' '}
+            <strong className="text-foreground">Facebook, Instagram & LinkedIn adverts</strong> — layered with faded background watermarks, multi-photo database collages, feature photo strips, and additive advert spotlight banners.
           </p>
         </div>
 
@@ -1505,7 +1650,7 @@ export function QRPosterStudio({
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         {/* LEFT COLUMN: Controls (5 cols) */}
         <div className="print:hidden xl:col-span-5 space-y-5">
-          {/* 1. Size Format (Print A3/A4/A5 vs Social Sizes) + QR Yes/No Toggle */}
+          {/* 1. Canvas Size & QR Code Toggle */}
           <Card className="border-t-4 border-t-indigo-600 shadow-sm">
             <CardHeader className="pb-3">
               <CardTitle className="text-base font-bold flex items-center gap-2">
@@ -1517,7 +1662,6 @@ export function QRPosterStudio({
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              {/* Print Paper Sizes */}
               <div className="space-y-1.5">
                 <Label className="text-[11px] font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
                   <Printer className="h-3.5 w-3.5" />
@@ -1556,7 +1700,6 @@ export function QRPosterStudio({
                 </div>
               </div>
 
-              {/* Social Media Sizes */}
               <div className="space-y-1.5">
                 <Label className="text-[11px] font-black uppercase tracking-wider text-indigo-600 dark:text-indigo-400 flex items-center gap-1.5">
                   <Share2 className="h-3.5 w-3.5" />
@@ -1595,7 +1738,6 @@ export function QRPosterStudio({
                 </div>
               </div>
 
-              {/* USE QR CODE: YES / NO TOGGLE */}
               <div className="rounded-xl border-2 border-emerald-500/30 bg-gradient-to-r from-emerald-500/5 to-indigo-500/5 p-3 space-y-2">
                 <div className="flex items-center justify-between">
                   <Label className="text-xs font-black text-foreground flex items-center gap-1.5">
@@ -1641,12 +1783,218 @@ export function QRPosterStudio({
             </CardContent>
           </Card>
 
-          {/* 2. Target Community Hub & Account Audience */}
+          {/* 2. NEW: Poster Backdrop Theme, Faded Watermark & Visual Layers */}
+          <Card className="border-t-4 border-t-purple-600 shadow-sm">
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base font-bold flex items-center gap-2">
+                <Palette className="h-4 w-4 text-purple-600" />
+                2. Backdrop Theme, Watermark & Extra Layers
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Eliminate plain white space with rich colour themes, a faded background image watermark, and extra database photo strips.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {/* 4 Backdrop Colour Themes */}
+              <div className="space-y-1.5">
+                <Label className="text-xs font-bold">Poster Backdrop Theme</Label>
+                <div className="grid grid-cols-2 gap-2">
+                  {(
+                    [
+                      {
+                        id: 'tinted',
+                        title: 'Tinted Watermark',
+                        sub: 'Emerald & gold colour wash',
+                        swatch: 'bg-gradient-to-r from-emerald-100 to-amber-100 border-emerald-400',
+                      },
+                      {
+                        id: 'dark',
+                        title: 'Dark Shop Window',
+                        sub: 'High-impact midnight forest',
+                        swatch: 'bg-gradient-to-r from-slate-900 to-emerald-900 border-emerald-500',
+                      },
+                      {
+                        id: 'cream',
+                        title: 'Heritage Cream',
+                        sub: 'Warm British editorial tone',
+                        swatch: 'bg-gradient-to-r from-amber-50 to-orange-100 border-amber-400',
+                      },
+                      {
+                        id: 'white',
+                        title: 'Classic Crisp White',
+                        sub: 'Low-ink office printer',
+                        swatch: 'bg-white border-slate-300',
+                      },
+                    ] as { id: BackdropTheme; title: string; sub: string; swatch: string }[]
+                  ).map((th) => (
+                    <button
+                      key={th.id}
+                      type="button"
+                      onClick={() => setBackdropTheme(th.id)}
+                      className={cn(
+                        'rounded-xl border-2 p-2.5 text-left transition-all flex items-start gap-2.5',
+                        backdropTheme === th.id
+                          ? 'border-purple-600 bg-purple-500/10 ring-2 ring-purple-500/20'
+                          : 'border-border hover:border-purple-500/40'
+                      )}
+                    >
+                      <span className={cn('h-5 w-5 rounded-md border shrink-0 mt-0.5', th.swatch)} />
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-foreground truncate">{th.title}</div>
+                        <div className="text-[10px] text-muted-foreground leading-tight">{th.sub}</div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Faded Background Watermark Controls */}
+              <div className="rounded-xl border border-purple-500/25 bg-purple-500/5 p-3 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="flex items-center gap-2 text-xs font-black text-foreground cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={watermarkEnabled}
+                      onChange={(e) => setWatermarkEnabled(e.target.checked)}
+                      className="rounded border-border"
+                    />
+                    <Droplets className="h-3.5 w-3.5 text-purple-600" />
+                    <span>Faded Full-Page Background Watermark</span>
+                  </label>
+                  {watermarkEnabled && (
+                    <span className="text-[11px] font-mono font-bold text-purple-700 dark:text-purple-300">
+                      {watermarkOpacity}%
+                    </span>
+                  )}
+                </div>
+
+                {watermarkEnabled && (
+                  <>
+                    <div className="space-y-1.5">
+                      <Slider
+                        value={[watermarkOpacity]}
+                        min={5}
+                        max={38}
+                        step={1}
+                        onValueChange={([v]) => setWatermarkOpacity(v)}
+                      />
+                      <div className="flex justify-between text-[10px] text-muted-foreground">
+                        <span>Subtle (5%)</span>
+                        <span>Balanced (15%)</span>
+                        <span>Bold (38%)</span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {[
+                        { id: 'builtin-highstreet', label: 'Town Square Art' },
+                        { id: 'builtin-economy', label: 'Connected Town' },
+                        { id: 'hub-crest', label: 'Hub Crest Logo' },
+                      ].map((wm) => (
+                        <button
+                          key={wm.id}
+                          type="button"
+                          onClick={() => setWatermarkPhotoId(wm.id)}
+                          className={cn(
+                            'text-[10.5px] font-bold px-2.5 py-1 rounded-full border transition-colors',
+                            watermarkPhotoId === wm.id
+                              ? 'bg-purple-600 text-white border-purple-600'
+                              : 'bg-background border-border hover:border-purple-500/50'
+                          )}
+                        >
+                          {wm.label}
+                        </button>
+                      ))}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setGalleryPickerTarget('watermark');
+                          setGalleryModalOpen(true);
+                        }}
+                        className="h-6 px-2.5 text-[10.5px] font-bold border-purple-500/40 text-purple-700 dark:text-purple-300"
+                      >
+                        <ImageIcon className="mr-1 h-3 w-3" />
+                        Pick From Gallery
+                      </Button>
+                    </div>
+                  </>
+                )}
+              </div>
+
+              {/* Additive Content Layer Checkboxes (Keep Headline/Bullets AND Bulk Out the Poster!) */}
+              {!isLandscape && (
+                <div className="space-y-2 pt-1">
+                  <Label className="text-xs font-bold">Extra Poster Content Layers (Additive — Keeps Headline & Bullets!)</Label>
+
+                  {/* Extra 4-Photo Database Feature Strip */}
+                  <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-2.5 flex items-center justify-between gap-2">
+                    <label className="flex items-center gap-2 text-xs font-bold text-foreground cursor-pointer flex-1">
+                      <input
+                        type="checkbox"
+                        checked={includePhotoStrip}
+                        onChange={(e) => setIncludePhotoStrip(e.target.checked)}
+                        className="rounded border-border"
+                      />
+                      <Film className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                      <span>4-Photo &ldquo;Inside the App&rdquo; Database Strip</span>
+                    </label>
+                    {includePhotoStrip && (
+                      <div className="flex items-center gap-1 shrink-0">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={handleShufflePhotoStrip}
+                          className="h-6 px-1.5 text-[10px] font-bold"
+                          title="Shuffle strip images from database"
+                        >
+                          <Shuffle className="h-3 w-3 mr-1" /> Shuffle
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setGalleryPickerTarget('strip');
+                            setGalleryModalOpen(true);
+                          }}
+                          className="h-6 px-2 text-[10px] font-bold"
+                        >
+                          Pick 4
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Additive Advert Hook & Primary Post Copy Spotlight Box */}
+                  <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-2.5 flex items-center justify-between gap-2">
+                    <label className="flex items-center gap-2 text-xs font-bold text-foreground cursor-pointer flex-1">
+                      <input
+                        type="checkbox"
+                        checked={includeAdCopyOnPoster}
+                        onChange={(e) => setIncludeAdCopyOnPoster(e.target.checked)}
+                        className="rounded border-border"
+                      />
+                      <Sparkles className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                      <span>Add Advert Hook &amp; Post Copy Callout Banner</span>
+                    </label>
+                    <Badge variant="outline" className="text-[9.5px] font-bold border-emerald-500/40 text-emerald-700 dark:text-emerald-300">
+                      + Direct Link
+                    </Badge>
+                  </div>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* 3. Target Hub & Account Type */}
           <Card className="border-t-4 border-t-emerald-600 shadow-sm">
             <CardHeader className="pb-3">
               <CardTitle className="text-base font-bold flex items-center gap-2">
                 <MapPin className="h-4 w-4 text-emerald-600" />
-                2. Target Hub & Account Type
+                3. Target Hub & Account Type
               </CardTitle>
               <CardDescription className="text-xs">
                 Target a specific town (auto-prefills their hub on signup) or keep it UK-wide.
@@ -1742,7 +2090,6 @@ export function QRPosterStudio({
                 </div>
               )}
 
-              {/* Single vs Multi-QR toggle (shown when QR is enabled and not landscape) */}
               {includeQrCode && !isLandscape && (
                 <div className="space-y-1.5">
                   <Label className="text-xs font-bold">QR Poster Layout</Label>
@@ -1777,7 +2124,6 @@ export function QRPosterStudio({
                 </div>
               )}
 
-              {/* Account Type List */}
               <div className="space-y-1.5">
                 <Label className="text-xs font-bold">
                   {includeQrCode && layoutMode === 'multi'
@@ -1834,22 +2180,20 @@ export function QRPosterStudio({
                           </div>
                         </button>
 
-                        <div className="flex items-center gap-1 shrink-0">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            className="h-7 w-7"
-                            title="Copy direct signup link"
-                            onClick={() => copyText(`url-${cfg.key}`, linkUrl, 'Signup Link')}
-                          >
-                            {copiedField === `url-${cfg.key}` ? (
-                              <Check className="h-3.5 w-3.5 text-emerald-600" />
-                            ) : (
-                              <Copy className="h-3.5 w-3.5" />
-                            )}
-                          </Button>
-                        </div>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="h-7 w-7 shrink-0"
+                          title="Copy direct signup link"
+                          onClick={() => copyText(`url-${cfg.key}`, linkUrl, 'Signup Link')}
+                        >
+                          {copiedField === `url-${cfg.key}` ? (
+                            <Check className="h-3.5 w-3.5 text-emerald-600" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" />
+                          )}
+                        </Button>
                       </div>
                     );
                   })}
@@ -1858,31 +2202,33 @@ export function QRPosterStudio({
             </CardContent>
           </Card>
 
-          {/* 3. Marketing Image Gallery & Single / Multi-Image Collage (1 to 6 Images) */}
+          {/* 4. Top Hero Gallery & Collage (1 to 6 Photos) */}
           <Card className="border-t-4 border-t-amber-500 shadow-sm">
             <CardHeader className="pb-3">
               <div className="flex items-center justify-between gap-2">
                 <CardTitle className="text-base font-bold flex items-center gap-2">
                   <ImageIcon className="h-4 w-4 text-amber-600" />
-                  3. Image Gallery & Collage (1–6 Photos)
+                  4. Top Hero Collage (1–6 Photos)
                 </CardTitle>
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() => setGalleryModalOpen(true)}
+                  onClick={() => {
+                    setGalleryPickerTarget('hero');
+                    setGalleryModalOpen(true);
+                  }}
                   className="h-7 text-[11px] font-bold border-amber-500/40 text-amber-700 dark:text-amber-300 hover:bg-amber-500/10"
                 >
                   <Maximize2 className="mr-1 h-3 w-3" />
-                  Browse Full Gallery ({galleryPhotos.length})
+                  Full Gallery ({galleryPhotos.length})
                 </Button>
               </div>
               <CardDescription className="text-xs">
-                Pick <strong>1 single image</strong> or select <strong>2 to 6 images</strong> from your Marketing Image Gallery for an automatic collage.
+                Pick 1 hero image or up to 6 database images for your top mosaic.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3.5">
-              {/* Visual Style Tabs */}
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
@@ -1896,12 +2242,12 @@ export function QRPosterStudio({
                 >
                   <div className="text-xs font-bold text-foreground flex items-center gap-1.5">
                     <LayoutGrid className="h-3.5 w-3.5 text-amber-600" />
-                    Gallery Photo / Collage
+                    Gallery Collage
                   </div>
                   <div className="text-[10px] text-muted-foreground">
                     {selectedCollageIds.length === 1
                       ? '1 image selected'
-                      : `${selectedCollageIds.length}-image collage active`}
+                      : `${selectedCollageIds.length}-image collage`}
                   </div>
                 </button>
 
@@ -1936,7 +2282,7 @@ export function QRPosterStudio({
                     <FileImage className="h-3.5 w-3.5 text-teal-600" />
                     Connected Town Art
                   </div>
-                  <div className="text-[10px] text-muted-foreground">Shops & courier illustration</div>
+                  <div className="text-[10px] text-muted-foreground">Shops & courier art</div>
                 </button>
 
                 <button
@@ -1951,15 +2297,14 @@ export function QRPosterStudio({
                 >
                   <div className="text-xs font-bold text-foreground flex items-center gap-1.5">
                     <ShieldCheck className="h-3.5 w-3.5 text-indigo-600" />
-                    Clean Print Banner
+                    Editorial Banner
                   </div>
-                  <div className="text-[10px] text-muted-foreground">Ink-friendly bold text</div>
+                  <div className="text-[10px] text-muted-foreground">Bold text badge banner</div>
                 </button>
               </div>
 
               {artworkMode === 'gallery' && (
                 <div className="space-y-2.5 pt-2 border-t">
-                  {/* Quick Single vs Collage & Layout Style controls */}
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <div className="flex items-center gap-1">
                       <Button
@@ -1969,7 +2314,7 @@ export function QRPosterStudio({
                         onClick={() => handleSetSingleImage()}
                         className="h-7 px-2.5 text-[11px] font-bold"
                       >
-                        1 Single Image
+                        1 Image
                       </Button>
                       <Button
                         type="button"
@@ -2010,7 +2355,6 @@ export function QRPosterStudio({
                     </div>
                   </div>
 
-                  {/* Collage arrangement toggle when 2+ images are active */}
                   {selectedCollageIds.length > 1 && (
                     <div className="grid grid-cols-2 gap-1.5">
                       <button
@@ -2040,34 +2384,7 @@ export function QRPosterStudio({
                     </div>
                   )}
 
-                  {/* Selected Images Strip (click X to remove or reorder) */}
-                  <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-                    {activeCollagePhotos.map((p, i) => (
-                      <div
-                        key={p.id}
-                        className="relative h-12 w-12 rounded-lg overflow-hidden border-2 border-emerald-500 shrink-0 group"
-                        title={`#${i + 1}: ${p.label}`}
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={p.url} alt={p.label} className="w-full h-full object-cover" />
-                        <span className="absolute bottom-0.5 left-0.5 h-4 w-4 rounded-full bg-emerald-600 text-white text-[9px] font-black flex items-center justify-center">
-                          {i + 1}
-                        </span>
-                        {activeCollagePhotos.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() => handleToggleCollagePhoto(p.id)}
-                            className="absolute top-0.5 right-0.5 h-4 w-4 rounded-full bg-black/75 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
-                          >
-                            <X className="h-2.5 w-2.5" />
-                          </button>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Quick Gallery Thumbnail Grid */}
-                  <div className="grid grid-cols-4 gap-2 max-h-48 overflow-y-auto p-1.5 rounded-xl border bg-muted/20">
+                  <div className="grid grid-cols-4 gap-2 max-h-44 overflow-y-auto p-1.5 rounded-xl border bg-muted/20">
                     {galleryPhotos.map((photo) => {
                       const idx = selectedCollageIds.indexOf(photo.id);
                       const isPicked = idx !== -1;
@@ -2086,7 +2403,7 @@ export function QRPosterStudio({
                         >
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img src={photo.url} alt={photo.label} className="w-full h-full object-cover" />
-                          <div className="absolute inset-x-0 bottom-0 bg-black/65 px-1 py-0.5 text-[9px] font-medium text-white truncate">
+                          <div className="absolute inset-x-0 bottom-0 bg-black/65 px-1 py-0.5 text-[8.5px] font-medium text-white truncate">
                             {photo.label}
                           </div>
                           {isPicked && (
@@ -2103,95 +2420,49 @@ export function QRPosterStudio({
             </CardContent>
           </Card>
 
-          {/* 4. Custom Graphic Text */}
+          {/* 5. Original Poster Headline & Subtitle (ALWAYS preserved!) */}
           <Card className="border-t-4 border-t-teal-600 shadow-sm">
             <CardHeader className="pb-3">
-              <CardTitle className="text-base font-bold">4. Graphic Headline & Text</CardTitle>
+              <CardTitle className="text-base font-bold">5. Main Poster Headline & Subtitle</CardTitle>
+              <CardDescription className="text-xs">
+                Always stays at the top of your poster — even when the extra Advert Spotlight Banner is enabled.
+              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
-              {isPrintPreset && (
-                <div className="rounded-xl border-2 border-purple-500/30 bg-purple-500/5 p-3 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <Label className="text-xs font-black text-foreground flex items-center gap-1.5">
-                      <Sparkles className="h-3.5 w-3.5 text-purple-600" />
-                      Print Advert Copy on {activeSizePreset.badge.replace(' PRINT', '')} Poster?
-                    </Label>
-                    <Badge variant="outline" className="text-[10px] font-bold border-purple-500/40 text-purple-700 dark:text-purple-300">
-                      A3 / A4 / A5 Option
-                    </Badge>
-                  </div>
-                  <p className="text-[11px] text-muted-foreground leading-snug">
-                    Display the <strong>Advert Headline / Hook</strong> and <strong>Primary Post Copy (with Direct Subscribe Link)</strong> directly on your printed poster.
-                  </p>
-                  <div className="grid grid-cols-2 gap-2 pt-0.5">
-                    <button
-                      type="button"
-                      onClick={() => setIncludeAdCopyOnPoster(false)}
-                      className={cn(
-                        'rounded-lg border-2 py-1.5 px-2.5 text-xs font-bold transition-all',
-                        !includeAdCopyOnPoster
-                          ? 'border-teal-600 bg-teal-600 text-white shadow-xs'
-                          : 'border-border bg-background text-muted-foreground hover:text-foreground'
-                      )}
-                    >
-                      Standard Feature Bullets
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setIncludeAdCopyOnPoster(true)}
-                      className={cn(
-                        'rounded-lg border-2 py-1.5 px-2.5 text-xs font-bold transition-all',
-                        includeAdCopyOnPoster
-                          ? 'border-purple-600 bg-purple-600 text-white shadow-xs'
-                          : 'border-border bg-background text-muted-foreground hover:text-foreground'
-                      )}
-                    >
-                      Include Ad Headline & Copy
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {!(isPrintPreset && includeAdCopyOnPoster) && (
-                <>
-                  <div className="space-y-1">
-                    <Label className="text-xs font-bold">Headline on Graphic</Label>
-                    <Input
-                      value={customHeadline}
-                      onChange={(e) => setCustomHeadline(e.target.value)}
-                      className="text-sm font-semibold"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-xs font-bold">Supporting Subtitle</Label>
-                    <Textarea
-                      value={customSubheadline}
-                      onChange={(e) => setCustomSubheadline(e.target.value)}
-                      rows={2}
-                      className="text-xs"
-                    />
-                  </div>
-                </>
-              )}
               <div className="space-y-1">
-                <Label className="text-xs font-bold">Bottom Strip Text</Label>
+                <Label className="text-xs font-bold">Main Headline</Label>
+                <Input
+                  value={customHeadline}
+                  onChange={(e) => setCustomHeadline(e.target.value)}
+                  className="text-sm font-semibold"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs font-bold">Supporting Subtitle</Label>
+                <Textarea
+                  value={customSubheadline}
+                  onChange={(e) => setCustomSubheadline(e.target.value)}
+                  rows={2}
+                  className="text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs font-bold">Bottom Footer Strip</Label>
                 <Input
                   value={footerCallout}
                   onChange={(e) => setFooterCallout(e.target.value)}
                   className="text-xs"
                 />
               </div>
-              <div className="flex items-center justify-between pt-1">
-                <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={includeSourceTag}
-                    onChange={(e) => setIncludeSourceTag(e.target.checked)}
-                    className="rounded border-border"
-                  />
-                  <span>Add campaign tracking tag (`?src={activeSizePreset.sourceTag}`)</span>
-                </label>
-              </div>
+              <label className="flex items-center gap-2 text-xs font-medium cursor-pointer pt-1">
+                <input
+                  type="checkbox"
+                  checked={includeSourceTag}
+                  onChange={(e) => setIncludeSourceTag(e.target.checked)}
+                  className="rounded border-border"
+                />
+                <span>Add campaign tracking tag (`?src={activeSizePreset.sourceTag}`)</span>
+              </label>
             </CardContent>
           </Card>
         </div>
@@ -2214,7 +2485,8 @@ export function QRPosterStudio({
                 </span>
               </div>
               <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-                {includeQrCode ? 'QR Code: ON (Center Logo)' : 'QR Code: OFF (Clean Social Ad)'}
+                {watermarkEnabled ? `Watermark ${watermarkOpacity}% • ` : ''}
+                {includeQrCode ? 'QR ON' : 'Social Ad Mode'}
               </span>
             </div>
 
@@ -2224,15 +2496,52 @@ export function QRPosterStudio({
               id="ch-printable-poster-root"
               style={{ aspectRatio: activeSizePreset.aspectCss }}
               className={cn(
-                'w-full bg-white text-slate-900 rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col justify-between select-none',
+                'relative w-full rounded-2xl shadow-2xl border border-slate-300 overflow-hidden flex flex-col justify-between select-none',
+                canvasBackdropClass,
                 activeSizePreset.previewMaxW
               )}
             >
+              {/* FULL-BLEED FADED BACKGROUND WATERMARK LAYER */}
+              {watermarkEnabled && activeWatermarkUrl && (
+                <div
+                  className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
+                  style={{ opacity: watermarkOpacity / 100 }}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={activeWatermarkUrl}
+                    alt=""
+                    className={cn(
+                      'w-full h-full',
+                      watermarkPhotoId === 'hub-crest'
+                        ? 'object-contain p-16 scale-90'
+                        : 'object-cover scale-105'
+                    )}
+                  />
+                </div>
+              )}
+
+              {/* Subtle Decorative Radial Accent Glows */}
+              <div
+                className="pointer-events-none absolute -top-24 -right-24 h-72 w-72 rounded-full blur-3xl z-0"
+                style={{
+                  backgroundColor: activeAccountConfig.accentHex,
+                  opacity: isDarkTheme ? 0.22 : 0.12,
+                }}
+              />
+              <div
+                className="pointer-events-none absolute -bottom-24 -left-24 h-72 w-72 rounded-full blur-3xl z-0"
+                style={{
+                  backgroundColor: '#0d9488',
+                  opacity: isDarkTheme ? 0.2 : 0.1,
+                }}
+              />
+
               {/* TOP BRAND BAR */}
               <div
                 className={cn(
-                  'text-white flex items-center justify-between gap-3 shrink-0',
-                  isLandscape || isA5 ? 'px-5 py-2.5' : 'px-6 py-3.5'
+                  'relative z-10 text-white flex items-center justify-between gap-3 shrink-0 shadow-md',
+                  isLandscape || isA5 ? 'px-5 py-2.5' : 'px-6 py-3'
                 )}
                 style={{
                   background:
@@ -2264,7 +2573,7 @@ export function QRPosterStudio({
                     >
                       COMMUNITY HUB
                     </div>
-                    <div className="text-[10px] font-semibold text-white/85 tracking-wide mt-0.5">
+                    <div className="text-[10px] font-semibold text-white/90 tracking-wide mt-0.5">
                       my-community-hub.co.uk • Your Digital Town Square
                     </div>
                   </div>
@@ -2272,39 +2581,37 @@ export function QRPosterStudio({
 
                 <div className="text-right">
                   {activeCommunity ? (
-                    <div className="inline-flex items-center gap-1 rounded-full bg-white/15 border border-white/30 px-3 py-0.5 text-[10.5px] font-black uppercase tracking-wider">
+                    <div className="inline-flex items-center gap-1 rounded-full bg-white/20 border border-white/35 px-3 py-0.5 text-[10.5px] font-black uppercase tracking-wider shadow-xs">
                       <span>📍 {activeCommunity.name}</span>
                     </div>
                   ) : (
-                    <div className="inline-flex items-center gap-1 rounded-full bg-white/15 border border-white/30 px-3 py-0.5 text-[10px] font-black uppercase tracking-wider">
+                    <div className="inline-flex items-center gap-1 rounded-full bg-white/20 border border-white/35 px-3 py-0.5 text-[10px] font-black uppercase tracking-wider">
                       {activeAccountConfig.badgeText}
                     </div>
                   )}
                 </div>
               </div>
 
-              {/* MAIN BODY — ADAPTS TO LANDSCAPE vs SQUARE vs PORTRAIT/STORY & QR ON/OFF */}
+              {/* MAIN CONTENT LAYER */}
               {isLandscape ? (
-                /* LANDSCAPE (LinkedIn / Facebook 1200x628 & FB Cover 1640x624) */
-                <div className="flex-1 min-h-0 grid grid-cols-12 gap-4 px-5 py-3 items-center overflow-hidden">
-                  {/* Left: Single Image or Collage */}
+                /* LANDSCAPE (1200x628 & 1640x624) */
+                <div className="relative z-10 flex-1 min-h-0 grid grid-cols-12 gap-4 px-5 py-3 items-center overflow-hidden">
                   <div className="col-span-6 h-full min-h-0 flex items-center">
                     {renderArtworkBlock('h-full max-h-[260px]')}
                   </div>
 
-                  {/* Right: Copy + Either CTA Pill (No QR) OR Compact QR (With QR) */}
                   <div className="col-span-6 h-full flex flex-col justify-between py-1">
                     <div className="space-y-1.5">
                       <span
-                        className="inline-block rounded-full px-2.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-white"
+                        className="inline-block rounded-full px-2.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-white shadow-xs"
                         style={{ backgroundColor: activeAccountConfig.accentHex }}
                       >
                         {activeAccountConfig.badgeText}
                       </span>
-                      <h2 className="text-lg sm:text-xl font-black tracking-tight text-slate-900 leading-tight line-clamp-2">
+                      <h2 className={cn('text-lg sm:text-xl font-black tracking-tight leading-tight line-clamp-2', headlineTextClass)}>
                         {customHeadline}
                       </h2>
-                      <p className="text-[11px] text-slate-600 font-medium leading-snug line-clamp-2">
+                      <p className={cn('text-[11px] font-semibold leading-snug line-clamp-2', subheadlineTextClass)}>
                         {customSubheadline}
                       </p>
                     </div>
@@ -2313,7 +2620,13 @@ export function QRPosterStudio({
                       <div className="flex items-center gap-3 pt-1">
                         <div className="space-y-1 flex-1 min-w-0">
                           {activeAccountConfig.shortPills.slice(0, 3).map((pill, i) => (
-                            <div key={i} className="flex items-center gap-1.5 text-[10.5px] font-bold text-slate-800">
+                            <div
+                              key={i}
+                              className={cn(
+                                'flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[10px] font-bold',
+                                cardSurfaceClass
+                              )}
+                            >
                               <span
                                 className="h-3.5 w-3.5 rounded-full text-white text-[8px] font-black flex items-center justify-center shrink-0"
                                 style={{ backgroundColor: activeAccountConfig.accentHex }}
@@ -2325,7 +2638,7 @@ export function QRPosterStudio({
                           ))}
                         </div>
                         <div
-                          className="rounded-xl border-2 bg-white p-1.5 shadow-sm flex flex-col items-center shrink-0"
+                          className="rounded-xl border-2 bg-white p-1.5 shadow-md flex flex-col items-center shrink-0"
                           style={{ borderColor: activeAccountConfig.accentHex }}
                         >
                           <LogoQRCodeCanvas
@@ -2345,7 +2658,10 @@ export function QRPosterStudio({
                           {activeAccountConfig.shortPills.map((pill, i) => (
                             <div
                               key={i}
-                              className="flex items-center gap-1.5 rounded-lg bg-slate-50 border border-slate-200 px-2 py-1 text-[10px] font-bold text-slate-800"
+                              className={cn(
+                                'flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[10px] font-bold',
+                                cardSurfaceClass
+                              )}
                             >
                               <span
                                 className="h-3.5 w-3.5 rounded-full text-white text-[8px] font-black flex items-center justify-center shrink-0"
@@ -2359,7 +2675,7 @@ export function QRPosterStudio({
                         </div>
                         <div>
                           <div
-                            className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-black text-white shadow-md"
+                            className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-black text-white shadow-lg"
                             style={{ backgroundColor: activeAccountConfig.accentHex }}
                           >
                             <span>{activeAccountConfig.socialCtaButton}</span>
@@ -2371,285 +2687,319 @@ export function QRPosterStudio({
                 </div>
               ) : (
                 /* PORTRAIT (A3 / A4 / A5 / IG 4:5), SQUARE (1:1), AND TALL STORY (9:16) */
-                <>
-                  {/* ARTWORK / GALLERY COLLAGE HERO */}
-                  <div className={cn('px-6 pt-3 shrink-0', isSquare && 'px-5 pt-2.5')}>
-                    {renderArtworkBlock(
-                      isTallStory
-                        ? includeQrCode
-                          ? 'h-[235px]'
-                          : 'h-[290px]'
-                        : isSquare
-                        ? includeQrCode
-                          ? 'h-[195px]'
-                          : 'h-[255px]'
-                        : isA5
-                        ? isPrintPreset && includeAdCopyOnPoster
-                          ? 'h-[125px]'
-                          : includeQrCode
-                          ? 'h-[145px]'
-                          : 'h-[190px]'
-                        : isPrintPreset && includeAdCopyOnPoster
-                        ? layoutMode === 'multi' && includeQrCode
-                          ? 'h-[125px]'
-                          : 'h-[155px]'
-                        : includeQrCode
-                        ? layoutMode === 'single'
-                          ? 'h-[175px]'
-                          : 'h-[155px]'
-                        : 'h-[245px]'
-                    )}
+                <div
+                  className={cn(
+                    'relative z-10 flex-1 min-h-0 flex flex-col justify-between overflow-hidden',
+                    isSquare || isA5 ? 'px-5 py-2.5 gap-2' : 'px-6 py-3 gap-2.5'
+                  )}
+                >
+                  {/* 1. TOP HERO ARTWORK / COLLAGE */}
+                  <div className="shrink-0">{renderArtworkBlock(portraitHeroHeight)}</div>
+
+                  {/* 2. ORIGINAL HEADLINE & SUPPORTING SUBTITLE (ALWAYS PRESERVED!) */}
+                  <div className="text-center space-y-0.5 shrink-0">
+                    <h2
+                      className={cn(
+                        'font-black tracking-tight leading-tight',
+                        headlineTextClass,
+                        isSquare || isA5 || extraLayersCount === 2
+                          ? 'text-base sm:text-[19px]'
+                          : 'text-xl sm:text-[22px]'
+                      )}
+                    >
+                      {customHeadline}
+                    </h2>
+                    <p
+                      className={cn(
+                        'max-w-xl mx-auto leading-snug font-semibold line-clamp-2',
+                        subheadlineTextClass,
+                        isA5 || extraLayersCount === 2 ? 'text-[10px]' : 'text-[11px] sm:text-xs'
+                      )}
+                    >
+                      {customSubheadline}
+                    </p>
                   </div>
 
-                  {/* HEADLINE + BENEFITS / ADVERT POST COPY + OPTIONAL QR OR SOCIAL CTA */}
-                  <div
-                    className={cn(
-                      'px-6 pt-2.5 pb-2 flex-1 min-h-0 flex flex-col justify-between overflow-hidden',
-                      isSquare && 'px-5 pt-2'
-                    )}
-                  >
-                    <div className="text-center space-y-1 shrink-0">
-                      <h2
-                        className={cn(
-                          'font-black tracking-tight text-slate-900 leading-snug',
-                          isSquare || isA5 ? 'text-lg sm:text-xl' : 'text-xl sm:text-[22px]'
-                        )}
-                      >
-                        {isPrintPreset && includeAdCopyOnPoster ? socialAdHeadline : customHeadline}
-                      </h2>
-                      {!(isPrintPreset && includeAdCopyOnPoster) && (
-                        <p className="text-[11px] sm:text-xs text-slate-600 max-w-xl mx-auto leading-relaxed font-medium line-clamp-2">
-                          {customSubheadline}
-                        </p>
-                      )}
-                    </div>
-
-                    {!includeQrCode ? (
-                      /* CLEAN BODY WITHOUT QR CODE */
-                      isPrintPreset && includeAdCopyOnPoster ? (
-                        <div className="my-auto py-2 space-y-2.5 overflow-hidden">
+                  {/* 3. CORE BENEFITS + QR CARD (OR SOCIAL CTA) */}
+                  {!includeQrCode ? (
+                    <div className="space-y-2 my-auto">
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {(isSquare || extraLayersCount >= 1
+                          ? activeAccountConfig.shortPills
+                          : activeAccountConfig.bullets
+                        ).map((item, i) => (
                           <div
+                            key={i}
                             className={cn(
-                              'rounded-2xl bg-slate-50 border border-slate-200/90 p-3.5 text-left whitespace-pre-line font-medium text-slate-800 break-words',
-                              isA5 ? 'text-[10px] leading-snug' : 'text-[11.5px] leading-relaxed'
+                              'flex items-start gap-2 rounded-xl border px-2.5 py-1.5',
+                              cardSurfaceClass
                             )}
                           >
-                            {socialAdBody}
-                          </div>
-                          <div className="flex justify-center">
-                            <div
-                              className="inline-flex items-center gap-2 rounded-full px-5 py-2 text-xs font-black text-white shadow-md"
+                            <span
+                              className="h-4 w-4 rounded-full text-white text-[9.5px] font-black flex items-center justify-center shrink-0 mt-0.5"
                               style={{ backgroundColor: activeAccountConfig.accentHex }}
                             >
-                              <span>{activeAccountConfig.socialCtaButton}</span>
-                            </div>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="my-auto py-2 space-y-3">
-                          <div className="grid grid-cols-2 gap-2">
-                            {(isSquare ? activeAccountConfig.shortPills : activeAccountConfig.bullets).map(
-                              (item, i) => (
-                                <div
-                                  key={i}
-                                  className="flex items-start gap-2 rounded-xl bg-slate-50 border border-slate-200/90 px-3 py-2"
-                                >
-                                  <span
-                                    className="h-4 w-4 rounded-full text-white text-[10px] font-black flex items-center justify-center shrink-0 mt-0.5"
-                                    style={{ backgroundColor: activeAccountConfig.accentHex }}
-                                  >
-                                    ✓
-                                  </span>
-                                  <span className="text-[11px] font-bold text-slate-800 leading-snug">
-                                    {item}
-                                  </span>
-                                </div>
-                              )
-                            )}
-                          </div>
-
-                          <div className="flex flex-col items-center justify-center pt-1">
-                            <div
-                              className="inline-flex items-center gap-2 rounded-full px-6 py-2.5 text-xs sm:text-sm font-black text-white shadow-lg"
-                              style={{ backgroundColor: activeAccountConfig.accentHex }}
-                            >
-                              <span>{activeAccountConfig.socialCtaButton}</span>
-                            </div>
-                            <span className="text-[10px] font-mono font-bold text-slate-500 mt-1">
-                              my-community-hub.co.uk{activeAccountConfig.signupPath}
+                              ✓
                             </span>
+                            <span className="text-[10.5px] font-bold leading-snug">{item}</span>
                           </div>
-                        </div>
-                      )
-                    ) : layoutMode === 'single' ? (
-                      /* SINGLE QR POSTER / CARD BODY */
-                      <div className="grid grid-cols-12 gap-3.5 items-center my-auto py-1.5 min-h-0">
-                        <div className="col-span-7 space-y-1.5 min-w-0">
+                        ))}
+                      </div>
+                      {!includeAdCopyOnPoster && (
+                        <div className="flex flex-col items-center justify-center pt-0.5">
                           <div
-                            className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-white"
+                            className="inline-flex items-center gap-2 rounded-full px-5 py-2 text-xs font-black text-white shadow-lg"
                             style={{ backgroundColor: activeAccountConfig.accentHex }}
                           >
-                            {activeAccountConfig.badgeText}
+                            <span>{activeAccountConfig.socialCtaButton}</span>
                           </div>
-
-                          {isPrintPreset && includeAdCopyOnPoster ? (
+                        </div>
+                      )}
+                    </div>
+                  ) : layoutMode === 'single' ? (
+                    <div className="grid grid-cols-12 gap-3 items-center my-auto shrink-0">
+                      {/* Left: Original Feature Bullets */}
+                      <div className="col-span-7 space-y-1.5 min-w-0">
+                        <div
+                          className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[8.5px] font-black uppercase tracking-wider text-white shadow-xs"
+                          style={{ backgroundColor: activeAccountConfig.accentHex }}
+                        >
+                          {activeAccountConfig.badgeText}
+                        </div>
+                        <div className="space-y-1">
+                          {(isSquare || isA5
+                            ? activeAccountConfig.bullets.slice(0, 3)
+                            : activeAccountConfig.bullets
+                          ).map((b, i) => (
                             <div
+                              key={i}
                               className={cn(
-                                'rounded-xl bg-slate-50 border border-slate-200/90 p-3 text-left whitespace-pre-line font-medium text-slate-800 break-words overflow-hidden',
-                                isA5
-                                  ? 'text-[9px] leading-tight max-h-[215px]'
-                                  : 'text-[10.5px] leading-snug max-h-[250px]'
+                                'flex items-start gap-2 rounded-xl border px-2.5',
+                                cardSurfaceClass,
+                                extraLayersCount === 2 ? 'py-1' : 'py-1.5'
                               )}
                             >
-                              {socialAdBody}
-                            </div>
-                          ) : (
-                            <div className="space-y-1.5">
-                              {(isSquare || isA5
-                                ? activeAccountConfig.bullets.slice(0, 3)
-                                : activeAccountConfig.bullets
-                              ).map((b, i) => (
-                                <div
-                                  key={i}
-                                  className="flex items-start gap-2 rounded-xl bg-slate-50 border border-slate-200/80 px-2.5 py-1.5"
-                                >
-                                  <span
-                                    className="h-4 w-4 rounded-full text-white text-[9.5px] font-black flex items-center justify-center shrink-0 mt-0.5"
-                                    style={{ backgroundColor: activeAccountConfig.accentHex }}
-                                  >
-                                    ✓
-                                  </span>
-                                  <span className="text-[10.5px] font-semibold text-slate-800 leading-snug">
-                                    {b}
-                                  </span>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-
-                        <div className="col-span-5 flex flex-col items-center justify-center">
-                          <div
-                            className="w-full max-w-[188px] rounded-2xl border-2 bg-white p-2.5 shadow-md flex flex-col items-center text-center"
-                            style={{ borderColor: activeAccountConfig.accentHex }}
-                          >
-                            <div
-                              className="text-[9px] font-black uppercase tracking-wider mb-1 leading-tight"
-                              style={{ color: activeAccountConfig.accentHex }}
-                            >
-                              {activeAccountConfig.ctaInstruction}
-                            </div>
-                            <LogoQRCodeCanvas
-                              url={buildSignupUrl(activeAccountConfig)}
-                              darkColor={activeAccountConfig.qrDarkColor}
-                              accentColor={activeAccountConfig.accentHex}
-                              displaySize={isSquare || isA5 ? 110 : 128}
-                              onDataUrlReady={(png) => {
-                                qrDataUrlMapRef.current[activeAccountConfig.key] = png;
-                              }}
-                            />
-                            {activeCommunity && activeAccountConfig.usesCommunityParam && (
-                              <div className="mt-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[8.5px] font-bold text-emerald-800 truncate max-w-full">
-                                Auto-selects {activeCommunity.name}
-                              </div>
-                            )}
-                            <div className="mt-1 text-[8px] font-mono text-slate-500 break-all leading-tight">
-                              my-community-hub.co.uk{activeAccountConfig.signupPath}
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    ) : (
-                      /* MULTI-QR NOTICEBOARD BODY */
-                      <div className="my-auto py-1 space-y-2 min-h-0">
-                        {isPrintPreset && includeAdCopyOnPoster ? (
-                          <div
-                            className={cn(
-                              'rounded-xl bg-slate-50 border border-slate-200/90 px-3 py-2 text-left whitespace-pre-line font-medium text-slate-800 break-words overflow-hidden',
-                              isA5 ? 'text-[8.5px] leading-tight max-h-[82px]' : 'text-[9.5px] leading-snug max-h-[105px]'
-                            )}
-                          >
-                            {socialAdBody}
-                          </div>
-                        ) : (
-                          <div className="grid grid-cols-4 gap-1.5 text-center">
-                            {[
-                              { icon: Bell, title: '8 AM Briefing', sub: 'Weather & Roads' },
-                              { icon: MapPin, title: 'Live GPS Map', sub: 'Town Boundaries' },
-                              { icon: Store, title: 'High Street', sub: 'Shops & Couriers' },
-                              { icon: ShieldCheck, title: 'Civic & Safety', sub: 'Polls & Alerts' },
-                            ].map((pill, idx) => {
-                              const PIcon = pill.icon;
-                              return (
-                                <div
-                                  key={idx}
-                                  className="rounded-xl bg-slate-50 border border-slate-200 px-1.5 py-1.5 flex flex-col items-center"
-                                >
-                                  <PIcon className="h-3.5 w-3.5 text-emerald-700 mb-0.5" />
-                                  <div className="text-[9.5px] font-black text-slate-900 leading-tight">
-                                    {pill.title}
-                                  </div>
-                                  <div className="text-[8.5px] text-slate-500 font-medium">{pill.sub}</div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
-
-                        <div
-                          className={cn(
-                            'grid gap-2',
-                            multiConfigs.length === 2 ? 'grid-cols-2 max-w-md mx-auto' : 'grid-cols-3'
-                          )}
-                        >
-                          {multiConfigs.map((cfg) => (
-                            <div
-                              key={cfg.key}
-                              className="rounded-xl border-2 bg-white p-2 shadow-sm flex flex-col items-center text-center justify-between"
-                              style={{ borderColor: cfg.accentHex }}
-                            >
-                              <div
-                                className="w-full rounded-md py-0.5 px-1.5 text-[8.5px] font-black uppercase tracking-wider text-white mb-1 truncate"
-                                style={{ backgroundColor: cfg.accentHex }}
+                              <span
+                                className="h-4 w-4 rounded-full text-white text-[9px] font-black flex items-center justify-center shrink-0 mt-0.5"
+                                style={{ backgroundColor: activeAccountConfig.accentHex }}
                               >
-                                {cfg.shortLabel}
-                              </div>
-
-                              <LogoQRCodeCanvas
-                                url={buildSignupUrl(cfg)}
-                                darkColor={cfg.qrDarkColor}
-                                accentColor={cfg.accentHex}
-                                displaySize={multiConfigs.length === 2 ? 106 : 92}
-                                onDataUrlReady={(png) => {
-                                  qrDataUrlMapRef.current[cfg.key] = png;
-                                }}
-                              />
-
-                              <div className="mt-1 space-y-0.5 w-full">
-                                <div className="text-[9px] font-extrabold text-slate-800 leading-tight">
-                                  {cfg.ctaInstruction}
-                                </div>
-                                <div className="text-[7.5px] font-mono text-slate-500 truncate">
-                                  my-community-hub.co.uk{cfg.signupPath}
-                                </div>
-                              </div>
+                                ✓
+                              </span>
+                              <span
+                                className={cn(
+                                  'font-bold leading-snug',
+                                  extraLayersCount === 2 || isA5 ? 'text-[9.5px]' : 'text-[10.5px]'
+                                )}
+                              >
+                                {b}
+                              </span>
                             </div>
                           ))}
                         </div>
                       </div>
-                    )}
-                  </div>
-                </>
+
+                      {/* Right: Crisp White-Framed Logo-QR Card */}
+                      <div className="col-span-5 flex flex-col items-center justify-center">
+                        <div
+                          className="w-full max-w-[182px] rounded-2xl border-[2.5px] bg-white text-slate-900 p-2 shadow-xl flex flex-col items-center text-center"
+                          style={{ borderColor: activeAccountConfig.accentHex }}
+                        >
+                          <div
+                            className="text-[8.5px] font-black uppercase tracking-wider mb-0.5 leading-tight"
+                            style={{ color: activeAccountConfig.accentHex }}
+                          >
+                            {activeAccountConfig.ctaInstruction}
+                          </div>
+                          <LogoQRCodeCanvas
+                            url={directPosterSignupUrl}
+                            darkColor={activeAccountConfig.qrDarkColor}
+                            accentColor={activeAccountConfig.accentHex}
+                            displaySize={
+                              isA5
+                                ? 98
+                                : extraLayersCount === 2
+                                ? 110
+                                : isSquare
+                                ? 112
+                                : 124
+                            }
+                            onDataUrlReady={(png) => {
+                              qrDataUrlMapRef.current[activeAccountConfig.key] = png;
+                            }}
+                          />
+                          {activeCommunity && activeAccountConfig.usesCommunityParam && (
+                            <div className="mt-0.5 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[8px] font-extrabold text-emerald-800 truncate max-w-full">
+                              Auto-selects {activeCommunity.name}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    /* MULTI-QR NOTICEBOARD CARDS */
+                    <div className="space-y-1.5 my-auto shrink-0">
+                      <div
+                        className={cn(
+                          'grid gap-2',
+                          multiConfigs.length === 2 ? 'grid-cols-2 max-w-md mx-auto' : 'grid-cols-3'
+                        )}
+                      >
+                        {multiConfigs.map((cfg) => (
+                          <div
+                            key={cfg.key}
+                            className="rounded-xl border-2 bg-white text-slate-900 p-1.5 shadow-lg flex flex-col items-center text-center justify-between"
+                            style={{ borderColor: cfg.accentHex }}
+                          >
+                            <div
+                              className="w-full rounded-md py-0.5 px-1.5 text-[8px] font-black uppercase tracking-wider text-white mb-1 truncate"
+                              style={{ backgroundColor: cfg.accentHex }}
+                            >
+                              {cfg.shortLabel}
+                            </div>
+                            <LogoQRCodeCanvas
+                              url={buildSignupUrl(cfg)}
+                              darkColor={cfg.qrDarkColor}
+                              accentColor={cfg.accentHex}
+                              displaySize={
+                                extraLayersCount >= 1
+                                  ? multiConfigs.length === 2
+                                    ? 94
+                                    : 82
+                                  : multiConfigs.length === 2
+                                  ? 106
+                                  : 92
+                              }
+                              onDataUrlReady={(png) => {
+                                qrDataUrlMapRef.current[cfg.key] = png;
+                              }}
+                            />
+                            <div className="mt-0.5 text-[8.5px] font-extrabold text-slate-800 leading-tight truncate w-full">
+                              {cfg.ctaInstruction}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 4. EXTRA "INSIDE THE APP" 4-PHOTO DATABASE STRIP (ADDITIVE!) */}
+                  {includePhotoStrip && activeStripPhotos.length > 0 && (
+                    <div className="shrink-0 space-y-1">
+                      <div className="flex items-center justify-between px-0.5">
+                        <span
+                          className={cn(
+                            'text-[8.5px] font-black uppercase tracking-widest',
+                            isDarkTheme ? 'text-amber-300' : 'text-emerald-800'
+                          )}
+                        >
+                          ✦ Inside Your Local Community Hub Platform
+                        </span>
+                        <span
+                          className={cn(
+                            'text-[8.5px] font-bold',
+                            isDarkTheme ? 'text-emerald-200/80' : 'text-slate-600'
+                          )}
+                        >
+                          8 AM Briefings • Local Couriers • High Street • Resilience
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-4 gap-1.5">
+                        {activeStripPhotos.slice(0, 4).map((photo) => (
+                          <div
+                            key={photo.id}
+                            className={cn(
+                              'relative rounded-xl overflow-hidden border shadow-sm',
+                              isDarkTheme ? 'border-white/25 bg-slate-900' : 'border-white bg-slate-200',
+                              isA5 || extraLayersCount === 2 ? 'h-[54px]' : 'h-[68px]'
+                            )}
+                          >
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={toExportSafeUrl(photo.url)}
+                              alt={photo.label}
+                              className="w-full h-full object-cover"
+                            />
+                            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-1.5 py-0.5">
+                              <div className="text-[7.5px] font-bold text-white truncate leading-tight">
+                                {photo.label}
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 5. ADDITIVE ADVERT HOOK & PRIMARY POST COPY SPOTLIGHT CALLOUT (+ DIRECT LINK!) */}
+                  {includeAdCopyOnPoster && (
+                    <div
+                      className={cn(
+                        'shrink-0 rounded-xl border-l-4 px-3 py-2 shadow-md',
+                        isDarkTheme
+                          ? 'bg-slate-900/90 border-t border-r border-b border-white/15 text-slate-100'
+                          : 'bg-white/95 border-t border-r border-b border-slate-200/90 text-slate-800'
+                      )}
+                      style={{ borderLeftColor: activeAccountConfig.accentHex }}
+                    >
+                      <div className="flex items-center justify-between gap-2 mb-0.5">
+                        <div
+                          className="text-[10px] font-black tracking-tight truncate"
+                          style={{ color: isDarkTheme ? '#6ee7b7' : activeAccountConfig.accentHex }}
+                        >
+                          ★ {socialAdHeadline}
+                        </div>
+                        <span
+                          className="shrink-0 rounded-full px-2 py-0.5 text-[7.5px] font-black uppercase tracking-wider text-white"
+                          style={{ backgroundColor: activeAccountConfig.accentHex }}
+                        >
+                          Direct Subscribe Link
+                        </span>
+                      </div>
+                      <p
+                        className={cn(
+                          'font-medium leading-snug line-clamp-2',
+                          isDarkTheme ? 'text-slate-200' : 'text-slate-700',
+                          isA5 ? 'text-[8.5px]' : 'text-[9.5px]'
+                        )}
+                      >
+                        {spotlightExcerpt}
+                      </p>
+                      <div
+                        className={cn(
+                          'mt-1 pt-1 border-t flex items-center justify-between gap-2',
+                          isDarkTheme ? 'border-white/10' : 'border-slate-200/80'
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            'text-[8.5px] font-extrabold uppercase tracking-wide',
+                            isDarkTheme ? 'text-amber-300' : 'text-slate-900'
+                          )}
+                        >
+                          Subscribe Direct Online:
+                        </span>
+                        <span
+                          className={cn(
+                            'text-[8.5px] font-mono font-bold truncate',
+                            isDarkTheme ? 'text-emerald-300' : 'text-emerald-800'
+                          )}
+                        >
+                          {shortReadableSignupUrl}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </div>
               )}
 
               {/* BOTTOM FOOTER STRIP */}
               <div
                 className={cn(
-                  'bg-slate-900 text-white flex items-center justify-between gap-3 shrink-0',
+                  'relative z-10 bg-slate-950 text-white flex items-center justify-between gap-3 shrink-0 border-t border-white/10',
                   isLandscape || isA5 ? 'px-5 py-2' : 'px-6 py-2.5'
                 )}
               >
-                <div className="text-[10.5px] font-semibold text-slate-200 truncate">
+                <div className="text-[10px] font-semibold text-slate-200 truncate">
                   {includeQrCode ? '📱 ' : '🌐 '}
                   {footerCallout}
                 </div>
@@ -2667,16 +3017,14 @@ export function QRPosterStudio({
                 <div>
                   <CardTitle className="text-base font-bold flex items-center gap-2">
                     <Sparkles className="h-4 w-4 text-purple-600" />
-                    Ready-to-Copy Social Advert & Post Text
+                    Ready-to-Copy Social Advert &amp; Poster Spotlight Copy
                   </CardTitle>
                   <CardDescription className="text-xs">
-                    Tailored to <strong>{activeAccountConfig.shortLabel}</strong>
-                    {townDisplayName ? ` in ${townDisplayName}` : ''} — edit freely and copy straight into your social post
-                    {isPrintPreset ? ' (or toggle onto your A3/A4/A5 poster!).' : '.'}
+                    Copy straight into your social media posts — and toggle it onto your A3/A4/A5 posters as an extra spotlight banner!
                   </CardDescription>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  {isPrintPreset && (
+                  {!isLandscape && (
                     <Button
                       type="button"
                       variant={includeAdCopyOnPoster ? 'default' : 'outline'}
@@ -2689,7 +3037,7 @@ export function QRPosterStudio({
                       )}
                     >
                       <Printer className="mr-1.5 h-3.5 w-3.5" />
-                      {includeAdCopyOnPoster ? 'Showing on Poster: ON' : 'Show on Print Poster'}
+                      {includeAdCopyOnPoster ? 'Spotlight Banner: ON' : 'Add Spotlight to Poster'}
                     </Button>
                   )}
                   <Button
@@ -2712,7 +3060,6 @@ export function QRPosterStudio({
                 </div>
               </div>
 
-              {/* Platform Switcher Pills */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2">
                 {(
                   [
@@ -2740,10 +3087,9 @@ export function QRPosterStudio({
             </CardHeader>
 
             <CardContent className="space-y-3.5">
-              {/* Ad Headline */}
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
-                  <Label className="text-xs font-bold">Advert Headline / Hook</Label>
+                  <Label className="text-xs font-bold">Advert Headline / Hook (Also powers Poster Spotlight title)</Label>
                   <Button
                     type="button"
                     variant="ghost"
@@ -2766,7 +3112,6 @@ export function QRPosterStudio({
                 />
               </div>
 
-              {/* Main Post Body */}
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
                   <Label className="text-xs font-bold">Primary Post Copy (Includes Direct Subscribe Link)</Label>
@@ -2793,10 +3138,9 @@ export function QRPosterStudio({
                 />
               </div>
 
-              {/* Direct Subscribe URL */}
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
-                  <Label className="text-xs font-bold">Direct Destination Link (Ad CTA Button URL)</Label>
+                  <Label className="text-xs font-bold">Direct Destination Link (Ad CTA &amp; Poster URL)</Label>
                   <Button
                     type="button"
                     variant="ghost"
@@ -2815,7 +3159,6 @@ export function QRPosterStudio({
                 <Input readOnly value={primarySocialSignupUrl} className="text-xs font-mono bg-muted/30" />
               </div>
 
-              {/* Hashtags */}
               {socialAdHashtags && (
                 <div className="space-y-1">
                   <div className="flex items-center justify-between">
@@ -2847,20 +3190,67 @@ export function QRPosterStudio({
         </div>
       </div>
 
-      {/* FULL MARKETING IMAGE GALLERY PICKER MODAL */}
+      {/* MULTI-PURPOSE MARKETING IMAGE GALLERY MODAL (Supports Hero Collage, 4-Photo Strip, OR Background Watermark!) */}
       <Dialog open={galleryModalOpen} onOpenChange={setGalleryModalOpen}>
         <DialogContent className="sm:max-w-4xl p-0 overflow-hidden border-2 border-amber-500/30 gap-0">
           <DialogHeader className="bg-gradient-to-r from-amber-600 via-orange-600 to-teal-700 px-6 py-4 text-white text-left">
             <DialogTitle className="text-lg sm:text-xl font-black text-white flex items-center gap-2">
               <ImageIcon className="h-5 w-5" />
-              Marketing Image Gallery — Select 1 Image or up to 6 for a Collage
+              {galleryPickerTarget === 'watermark'
+                ? 'Choose Full-Page Background Watermark Image'
+                : galleryPickerTarget === 'strip'
+                ? 'Choose 4 Photos for "Inside the App" Feature Strip'
+                : 'Choose 1 to 6 Photos for Top Hero Collage'}
             </DialogTitle>
             <DialogDescription className="text-amber-50/90 text-xs">
-              Click images in the order you want them displayed. Image #1 becomes your main hero photo; selecting 2–6 images builds an automatic collage.
+              {galleryPickerTarget === 'watermark'
+                ? 'Click any image from your Marketing Gallery to use as your faded full-page poster background.'
+                : galleryPickerTarget === 'strip'
+                ? 'Select up to 4 database photos to display with their titles across the lower feature strip.'
+                : 'Click 1 image for a single hero photo, or 2–6 images to build an automatic mosaic collage.'}
             </DialogDescription>
           </DialogHeader>
 
           <div className="p-5 space-y-4 bg-background">
+            {/* Quick Target Switcher Tabs right inside the Modal */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b">
+              <div className="flex items-center gap-1.5">
+                {(
+                  [
+                    { id: 'hero', label: `Top Hero Collage (${selectedCollageIds.length}/6)` },
+                    { id: 'strip', label: `4-Photo Strip (${photoStripIds.length}/4)` },
+                    { id: 'watermark', label: 'Background Watermark' },
+                  ] as { id: 'hero' | 'strip' | 'watermark'; label: string }[]
+                ).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setGalleryPickerTarget(t.id)}
+                    className={cn(
+                      'px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors',
+                      galleryPickerTarget === t.id
+                        ? 'bg-amber-600 text-white border-amber-600'
+                        : 'bg-background border-border text-muted-foreground hover:text-foreground'
+                    )}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+
+              <label className="inline-flex items-center gap-1.5 h-8 px-3 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer">
+                <Upload className="h-3.5 w-3.5" />
+                Upload New Photo
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  onChange={handleCustomPhotoUpload}
+                  className="hidden"
+                />
+              </label>
+            </div>
+
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="relative flex-1 min-w-[220px]">
                 <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
@@ -2871,11 +3261,7 @@ export function QRPosterStudio({
                   className="pl-9 h-9 text-xs"
                 />
               </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="secondary" className="text-xs font-bold">
-                  {selectedCollageIds.length} / 6 Selected
-                </Badge>
+              {galleryPickerTarget === 'hero' && (
                 <Button
                   type="button"
                   variant="outline"
@@ -2885,29 +3271,35 @@ export function QRPosterStudio({
                 >
                   Keep Only 1st Image
                 </Button>
-                <label className="inline-flex items-center gap-1.5 h-8 px-3 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer">
-                  <Upload className="h-3.5 w-3.5" />
-                  Upload New Photo
-                  <input
-                    type="file"
-                    accept="image/*"
-                    multiple
-                    onChange={handleCustomPhotoUpload}
-                    className="hidden"
-                  />
-                </label>
-              </div>
+              )}
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 max-h-[52vh] overflow-y-auto p-1">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 max-h-[48vh] overflow-y-auto p-1">
               {filteredModalGallery.map((photo) => {
-                const idx = selectedCollageIds.indexOf(photo.id);
+                const idx =
+                  galleryPickerTarget === 'hero'
+                    ? selectedCollageIds.indexOf(photo.id)
+                    : galleryPickerTarget === 'strip'
+                    ? photoStripIds.indexOf(photo.id)
+                    : watermarkPhotoId === photo.id
+                    ? 0
+                    : -1;
                 const isPicked = idx !== -1;
+
                 return (
                   <button
                     key={photo.id}
                     type="button"
-                    onClick={() => handleToggleCollagePhoto(photo.id)}
+                    onClick={() => {
+                      if (galleryPickerTarget === 'watermark') {
+                        setWatermarkPhotoId(photo.id);
+                        setWatermarkEnabled(true);
+                      } else if (galleryPickerTarget === 'strip') {
+                        handleToggleStripPhoto(photo.id);
+                      } else {
+                        handleToggleCollagePhoto(photo.id);
+                      }
+                    }}
                     className={cn(
                       'relative rounded-xl overflow-hidden border-2 text-left transition-all group bg-muted/30',
                       isPicked
@@ -2929,7 +3321,7 @@ export function QRPosterStudio({
                       </span>
                       {isPicked && (
                         <span className="h-5 px-1.5 rounded-full bg-emerald-600 text-white text-[10px] font-black flex items-center justify-center shrink-0">
-                          #{idx + 1}
+                          {galleryPickerTarget === 'watermark' ? 'BG' : `#${idx + 1}`}
                         </span>
                       )}
                     </div>
@@ -2941,19 +3333,18 @@ export function QRPosterStudio({
 
           <DialogFooter className="bg-muted/40 border-t px-6 py-3 flex items-center justify-between">
             <div className="text-xs text-muted-foreground font-medium">
-              {selectedCollageIds.length === 1
-                ? 'Single full-frame image mode active'
-                : `${selectedCollageIds.length}-photo ${collageStyle === 'spotlight' ? 'Hero + Mosaic' : 'Even Grid'} collage active`}
+              {galleryPickerTarget === 'watermark'
+                ? `Watermark active at ${watermarkOpacity}% opacity`
+                : galleryPickerTarget === 'strip'
+                ? `${photoStripIds.length} photos selected for lower feature strip`
+                : `${selectedCollageIds.length} photos selected for top hero`}
             </div>
             <Button
               type="button"
-              onClick={() => {
-                setArtworkMode('gallery');
-                setGalleryModalOpen(false);
-              }}
+              onClick={() => setGalleryModalOpen(false)}
               className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
             >
-              Apply to Graphic <ArrowRight className="ml-1.5 h-4 w-4" />
+              Done <ArrowRight className="ml-1.5 h-4 w-4" />
             </Button>
           </DialogFooter>
         </DialogContent>
