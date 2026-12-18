@@ -132,7 +132,7 @@ const adminSections: SiteMapSection[] = [
       { label: "Image Gallery", href: "/admin/marketing/gallery", icon: GalleryHorizontal, description: "Central repository for marketing assets." },
       { label: "Audio Hub", href: "/admin/audio-hub", icon: Mic, description: "Broadcast voice-synthesized community briefings." },
       { label: "Video Studio", href: "/admin/marketing/video-studio", icon: Video, description: "Create promotional explainers and social reels with AI audio sync." },
-      { label: "QR & Print Posters", href: "/admin/marketing/qr-posters", icon: QrCode, description: "Generate logo-branded signup QR codes and print-ready A4 posters for any hub." },
+      { label: "QR, Posters & Social Ads", href: "/admin/marketing/qr-posters", icon: QrCode, description: "Generate A3/A4/A5 print posters and Facebook, Instagram & LinkedIn ad graphics with gallery collages and post copy." },
       { label: "Platform Overview", href: "/admin/platform-overview", icon: Presentation, description: "Edit landing page content and features." },
       { label: "Careers Board", href: "/admin/careers", icon: Briefcase, description: "Manage platform vacancies and recruitment lifecycles." },
     ]
