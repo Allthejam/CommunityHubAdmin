@@ -1395,7 +1395,9 @@ export function QRPosterStudio({
   return (
     <div className="space-y-6">
       {/* Dynamic Print Stylesheet supporting A3, A4, and A5 exact physical dimensions */}
-      <style jsx global>{`
+      <style
+        dangerouslySetInnerHTML={{
+          __html: `
         @media print {
           @page {
             size: ${printPageSizeCss};
@@ -1431,7 +1433,9 @@ export function QRPosterStudio({
             z-index: 99999 !important;
           }
         }
-      `}</style>
+      `,
+        }}
+      />
 
       {/* Studio Hero Banner */}
       <div className="print:hidden p-6 sm:p-7 rounded-2xl bg-gradient-to-r from-emerald-600/15 via-teal-600/10 to-indigo-600/15 border-2 border-emerald-500/25 flex flex-col lg:flex-row lg:items-center justify-between gap-5 shadow-sm">
