@@ -1127,6 +1127,9 @@ export function QRPosterStudio({
     [baseUrl, activeCommunity?.id, includeSourceTag, activeSizePreset.sourceTag]
   );
 
+  // Option on A3, A4, A5 print posters to render the Advert Headline / Hook & Primary Post Copy directly on the poster
+  const [includeAdCopyOnPoster, setIncludeAdCopyOnPoster] = React.useState<boolean>(false);
+
   // Social Media Ad Copy Generator State
   const [socialPlatform, setSocialPlatform] = React.useState<SocialPlatformTab>('facebook');
   const [socialAdHeadline, setSocialAdHeadline] = React.useState('');
@@ -2106,23 +2109,70 @@ export function QRPosterStudio({
               <CardTitle className="text-base font-bold">4. Graphic Headline & Text</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
-              <div className="space-y-1">
-                <Label className="text-xs font-bold">Headline on Graphic</Label>
-                <Input
-                  value={customHeadline}
-                  onChange={(e) => setCustomHeadline(e.target.value)}
-                  className="text-sm font-semibold"
-                />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs font-bold">Supporting Subtitle</Label>
-                <Textarea
-                  value={customSubheadline}
-                  onChange={(e) => setCustomSubheadline(e.target.value)}
-                  rows={2}
-                  className="text-xs"
-                />
-              </div>
+              {isPrintPreset && (
+                <div className="rounded-xl border-2 border-purple-500/30 bg-purple-500/5 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <Label className="text-xs font-black text-foreground flex items-center gap-1.5">
+                      <Sparkles className="h-3.5 w-3.5 text-purple-600" />
+                      Print Advert Copy on {activeSizePreset.badge.replace(' PRINT', '')} Poster?
+                    </Label>
+                    <Badge variant="outline" className="text-[10px] font-bold border-purple-500/40 text-purple-700 dark:text-purple-300">
+                      A3 / A4 / A5 Option
+                    </Badge>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground leading-snug">
+                    Display the <strong>Advert Headline / Hook</strong> and <strong>Primary Post Copy (with Direct Subscribe Link)</strong> directly on your printed poster.
+                  </p>
+                  <div className="grid grid-cols-2 gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setIncludeAdCopyOnPoster(false)}
+                      className={cn(
+                        'rounded-lg border-2 py-1.5 px-2.5 text-xs font-bold transition-all',
+                        !includeAdCopyOnPoster
+                          ? 'border-teal-600 bg-teal-600 text-white shadow-xs'
+                          : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                      )}
+                    >
+                      Standard Feature Bullets
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIncludeAdCopyOnPoster(true)}
+                      className={cn(
+                        'rounded-lg border-2 py-1.5 px-2.5 text-xs font-bold transition-all',
+                        includeAdCopyOnPoster
+                          ? 'border-purple-600 bg-purple-600 text-white shadow-xs'
+                          : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                      )}
+                    >
+                      Include Ad Headline & Copy
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {!(isPrintPreset && includeAdCopyOnPoster) && (
+                <>
+                  <div className="space-y-1">
+                    <Label className="text-xs font-bold">Headline on Graphic</Label>
+                    <Input
+                      value={customHeadline}
+                      onChange={(e) => setCustomHeadline(e.target.value)}
+                      className="text-sm font-semibold"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs font-bold">Supporting Subtitle</Label>
+                    <Textarea
+                      value={customSubheadline}
+                      onChange={(e) => setCustomSubheadline(e.target.value)}
+                      rows={2}
+                      className="text-xs"
+                    />
+                  </div>
+                </>
+              )}
               <div className="space-y-1">
                 <Label className="text-xs font-bold">Bottom Strip Text</Label>
                 <Input
@@ -2334,9 +2384,15 @@ export function QRPosterStudio({
                           ? 'h-[195px]'
                           : 'h-[255px]'
                         : isA5
-                        ? includeQrCode
+                        ? isPrintPreset && includeAdCopyOnPoster
+                          ? 'h-[125px]'
+                          : includeQrCode
                           ? 'h-[145px]'
                           : 'h-[190px]'
+                        : isPrintPreset && includeAdCopyOnPoster
+                        ? layoutMode === 'multi' && includeQrCode
+                          ? 'h-[125px]'
+                          : 'h-[155px]'
                         : includeQrCode
                         ? layoutMode === 'single'
                           ? 'h-[175px]'
@@ -2345,7 +2401,7 @@ export function QRPosterStudio({
                     )}
                   </div>
 
-                  {/* HEADLINE + BENEFITS + OPTIONAL QR OR SOCIAL CTA */}
+                  {/* HEADLINE + BENEFITS / ADVERT POST COPY + OPTIONAL QR OR SOCIAL CTA */}
                   <div
                     className={cn(
                       'px-6 pt-2.5 pb-2 flex-1 min-h-0 flex flex-col justify-between overflow-hidden',
@@ -2359,80 +2415,117 @@ export function QRPosterStudio({
                           isSquare || isA5 ? 'text-lg sm:text-xl' : 'text-xl sm:text-[22px]'
                         )}
                       >
-                        {customHeadline}
+                        {isPrintPreset && includeAdCopyOnPoster ? socialAdHeadline : customHeadline}
                       </h2>
-                      <p className="text-[11px] sm:text-xs text-slate-600 max-w-xl mx-auto leading-relaxed font-medium line-clamp-2">
-                        {customSubheadline}
-                      </p>
+                      {!(isPrintPreset && includeAdCopyOnPoster) && (
+                        <p className="text-[11px] sm:text-xs text-slate-600 max-w-xl mx-auto leading-relaxed font-medium line-clamp-2">
+                          {customSubheadline}
+                        </p>
+                      )}
                     </div>
 
                     {!includeQrCode ? (
-                      /* CLEAN SOCIAL AD BODY (NO QR CODE) */
-                      <div className="my-auto py-2 space-y-3">
-                        <div className="grid grid-cols-2 gap-2">
-                          {(isSquare ? activeAccountConfig.shortPills : activeAccountConfig.bullets).map(
-                            (item, i) => (
-                              <div
-                                key={i}
-                                className="flex items-start gap-2 rounded-xl bg-slate-50 border border-slate-200/90 px-3 py-2"
-                              >
-                                <span
-                                  className="h-4 w-4 rounded-full text-white text-[10px] font-black flex items-center justify-center shrink-0 mt-0.5"
-                                  style={{ backgroundColor: activeAccountConfig.accentHex }}
-                                >
-                                  ✓
-                                </span>
-                                <span className="text-[11px] font-bold text-slate-800 leading-snug">
-                                  {item}
-                                </span>
-                              </div>
-                            )
-                          )}
-                        </div>
-
-                        <div className="flex flex-col items-center justify-center pt-1">
+                      /* CLEAN BODY WITHOUT QR CODE */
+                      isPrintPreset && includeAdCopyOnPoster ? (
+                        <div className="my-auto py-2 space-y-2.5 overflow-hidden">
                           <div
-                            className="inline-flex items-center gap-2 rounded-full px-6 py-2.5 text-xs sm:text-sm font-black text-white shadow-lg"
-                            style={{ backgroundColor: activeAccountConfig.accentHex }}
+                            className={cn(
+                              'rounded-2xl bg-slate-50 border border-slate-200/90 p-3.5 text-left whitespace-pre-line font-medium text-slate-800 break-words',
+                              isA5 ? 'text-[10px] leading-snug' : 'text-[11.5px] leading-relaxed'
+                            )}
                           >
-                            <span>{activeAccountConfig.socialCtaButton}</span>
+                            {socialAdBody}
                           </div>
-                          <span className="text-[10px] font-mono font-bold text-slate-500 mt-1">
-                            my-community-hub.co.uk{activeAccountConfig.signupPath}
-                          </span>
+                          <div className="flex justify-center">
+                            <div
+                              className="inline-flex items-center gap-2 rounded-full px-5 py-2 text-xs font-black text-white shadow-md"
+                              style={{ backgroundColor: activeAccountConfig.accentHex }}
+                            >
+                              <span>{activeAccountConfig.socialCtaButton}</span>
+                            </div>
+                          </div>
                         </div>
-                      </div>
+                      ) : (
+                        <div className="my-auto py-2 space-y-3">
+                          <div className="grid grid-cols-2 gap-2">
+                            {(isSquare ? activeAccountConfig.shortPills : activeAccountConfig.bullets).map(
+                              (item, i) => (
+                                <div
+                                  key={i}
+                                  className="flex items-start gap-2 rounded-xl bg-slate-50 border border-slate-200/90 px-3 py-2"
+                                >
+                                  <span
+                                    className="h-4 w-4 rounded-full text-white text-[10px] font-black flex items-center justify-center shrink-0 mt-0.5"
+                                    style={{ backgroundColor: activeAccountConfig.accentHex }}
+                                  >
+                                    ✓
+                                  </span>
+                                  <span className="text-[11px] font-bold text-slate-800 leading-snug">
+                                    {item}
+                                  </span>
+                                </div>
+                              )
+                            )}
+                          </div>
+
+                          <div className="flex flex-col items-center justify-center pt-1">
+                            <div
+                              className="inline-flex items-center gap-2 rounded-full px-6 py-2.5 text-xs sm:text-sm font-black text-white shadow-lg"
+                              style={{ backgroundColor: activeAccountConfig.accentHex }}
+                            >
+                              <span>{activeAccountConfig.socialCtaButton}</span>
+                            </div>
+                            <span className="text-[10px] font-mono font-bold text-slate-500 mt-1">
+                              my-community-hub.co.uk{activeAccountConfig.signupPath}
+                            </span>
+                          </div>
+                        </div>
+                      )
                     ) : layoutMode === 'single' ? (
                       /* SINGLE QR POSTER / CARD BODY */
-                      <div className="grid grid-cols-12 gap-3.5 items-center my-auto py-1.5">
-                        <div className="col-span-7 space-y-1.5">
+                      <div className="grid grid-cols-12 gap-3.5 items-center my-auto py-1.5 min-h-0">
+                        <div className="col-span-7 space-y-1.5 min-w-0">
                           <div
                             className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-white"
                             style={{ backgroundColor: activeAccountConfig.accentHex }}
                           >
                             {activeAccountConfig.badgeText}
                           </div>
-                          <div className="space-y-1.5">
-                            {(isSquare || isA5
-                              ? activeAccountConfig.bullets.slice(0, 3)
-                              : activeAccountConfig.bullets
-                            ).map((b, i) => (
-                              <div
-                                key={i}
-                                className="flex items-start gap-2 rounded-xl bg-slate-50 border border-slate-200/80 px-2.5 py-1.5"
-                              >
-                                <span
-                                  className="h-4 w-4 rounded-full text-white text-[9.5px] font-black flex items-center justify-center shrink-0 mt-0.5"
-                                  style={{ backgroundColor: activeAccountConfig.accentHex }}
+
+                          {isPrintPreset && includeAdCopyOnPoster ? (
+                            <div
+                              className={cn(
+                                'rounded-xl bg-slate-50 border border-slate-200/90 p-3 text-left whitespace-pre-line font-medium text-slate-800 break-words overflow-hidden',
+                                isA5
+                                  ? 'text-[9px] leading-tight max-h-[215px]'
+                                  : 'text-[10.5px] leading-snug max-h-[250px]'
+                              )}
+                            >
+                              {socialAdBody}
+                            </div>
+                          ) : (
+                            <div className="space-y-1.5">
+                              {(isSquare || isA5
+                                ? activeAccountConfig.bullets.slice(0, 3)
+                                : activeAccountConfig.bullets
+                              ).map((b, i) => (
+                                <div
+                                  key={i}
+                                  className="flex items-start gap-2 rounded-xl bg-slate-50 border border-slate-200/80 px-2.5 py-1.5"
                                 >
-                                  ✓
-                                </span>
-                                <span className="text-[10.5px] font-semibold text-slate-800 leading-snug">
-                                  {b}
-                                </span>
-                              </div>
-                            ))}
-                          </div>
+                                  <span
+                                    className="h-4 w-4 rounded-full text-white text-[9.5px] font-black flex items-center justify-center shrink-0 mt-0.5"
+                                    style={{ backgroundColor: activeAccountConfig.accentHex }}
+                                  >
+                                    ✓
+                                  </span>
+                                  <span className="text-[10.5px] font-semibold text-slate-800 leading-snug">
+                                    {b}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
                         </div>
 
                         <div className="col-span-5 flex flex-col items-center justify-center">
@@ -2468,29 +2561,40 @@ export function QRPosterStudio({
                       </div>
                     ) : (
                       /* MULTI-QR NOTICEBOARD BODY */
-                      <div className="my-auto py-1.5 space-y-2">
-                        <div className="grid grid-cols-4 gap-1.5 text-center">
-                          {[
-                            { icon: Bell, title: '8 AM Briefing', sub: 'Weather & Roads' },
-                            { icon: MapPin, title: 'Live GPS Map', sub: 'Town Boundaries' },
-                            { icon: Store, title: 'High Street', sub: 'Shops & Couriers' },
-                            { icon: ShieldCheck, title: 'Civic & Safety', sub: 'Polls & Alerts' },
-                          ].map((pill, idx) => {
-                            const PIcon = pill.icon;
-                            return (
-                              <div
-                                key={idx}
-                                className="rounded-xl bg-slate-50 border border-slate-200 px-1.5 py-1.5 flex flex-col items-center"
-                              >
-                                <PIcon className="h-3.5 w-3.5 text-emerald-700 mb-0.5" />
-                                <div className="text-[9.5px] font-black text-slate-900 leading-tight">
-                                  {pill.title}
+                      <div className="my-auto py-1 space-y-2 min-h-0">
+                        {isPrintPreset && includeAdCopyOnPoster ? (
+                          <div
+                            className={cn(
+                              'rounded-xl bg-slate-50 border border-slate-200/90 px-3 py-2 text-left whitespace-pre-line font-medium text-slate-800 break-words overflow-hidden',
+                              isA5 ? 'text-[8.5px] leading-tight max-h-[82px]' : 'text-[9.5px] leading-snug max-h-[105px]'
+                            )}
+                          >
+                            {socialAdBody}
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-4 gap-1.5 text-center">
+                            {[
+                              { icon: Bell, title: '8 AM Briefing', sub: 'Weather & Roads' },
+                              { icon: MapPin, title: 'Live GPS Map', sub: 'Town Boundaries' },
+                              { icon: Store, title: 'High Street', sub: 'Shops & Couriers' },
+                              { icon: ShieldCheck, title: 'Civic & Safety', sub: 'Polls & Alerts' },
+                            ].map((pill, idx) => {
+                              const PIcon = pill.icon;
+                              return (
+                                <div
+                                  key={idx}
+                                  className="rounded-xl bg-slate-50 border border-slate-200 px-1.5 py-1.5 flex flex-col items-center"
+                                >
+                                  <PIcon className="h-3.5 w-3.5 text-emerald-700 mb-0.5" />
+                                  <div className="text-[9.5px] font-black text-slate-900 leading-tight">
+                                    {pill.title}
+                                  </div>
+                                  <div className="text-[8.5px] text-slate-500 font-medium">{pill.sub}</div>
                                 </div>
-                                <div className="text-[8.5px] text-slate-500 font-medium">{pill.sub}</div>
-                              </div>
-                            );
-                          })}
-                        </div>
+                              );
+                            })}
+                          </div>
+                        )}
 
                         <div
                           className={cn(
@@ -2567,26 +2671,45 @@ export function QRPosterStudio({
                   </CardTitle>
                   <CardDescription className="text-xs">
                     Tailored to <strong>{activeAccountConfig.shortLabel}</strong>
-                    {townDisplayName ? ` in ${townDisplayName}` : ''} — edit freely and copy straight into your social post.
+                    {townDisplayName ? ` in ${townDisplayName}` : ''} — edit freely and copy straight into your social post
+                    {isPrintPreset ? ' (or toggle onto your A3/A4/A5 poster!).' : '.'}
                   </CardDescription>
                 </div>
-                <Button
-                  type="button"
-                  onClick={() => {
-                    const combined = [socialAdBody.trim(), socialAdHashtags.trim()]
-                      .filter(Boolean)
-                      .join('\n\n');
-                    copyText('full-social-post', combined, 'Complete Social Post');
-                  }}
-                  className="bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white font-bold text-xs shadow-sm border-0 shrink-0"
-                >
-                  {copiedField === 'full-social-post' ? (
-                    <Check className="mr-1.5 h-3.5 w-3.5" />
-                  ) : (
-                    <Copy className="mr-1.5 h-3.5 w-3.5" />
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {isPrintPreset && (
+                    <Button
+                      type="button"
+                      variant={includeAdCopyOnPoster ? 'default' : 'outline'}
+                      onClick={() => setIncludeAdCopyOnPoster((v) => !v)}
+                      className={cn(
+                        'font-bold text-xs',
+                        includeAdCopyOnPoster
+                          ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-0'
+                          : 'border-purple-500/40 text-purple-700 dark:text-purple-300 hover:bg-purple-500/10'
+                      )}
+                    >
+                      <Printer className="mr-1.5 h-3.5 w-3.5" />
+                      {includeAdCopyOnPoster ? 'Showing on Poster: ON' : 'Show on Print Poster'}
+                    </Button>
                   )}
-                  Copy Complete Post + Link
-                </Button>
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      const combined = [socialAdBody.trim(), socialAdHashtags.trim()]
+                        .filter(Boolean)
+                        .join('\n\n');
+                      copyText('full-social-post', combined, 'Complete Social Post');
+                    }}
+                    className="bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white font-bold text-xs shadow-sm border-0 shrink-0"
+                  >
+                    {copiedField === 'full-social-post' ? (
+                      <Check className="mr-1.5 h-3.5 w-3.5" />
+                    ) : (
+                      <Copy className="mr-1.5 h-3.5 w-3.5" />
+                    )}
+                    Copy Complete Post + Link
+                  </Button>
+                </div>
               </div>
 
               {/* Platform Switcher Pills */}
