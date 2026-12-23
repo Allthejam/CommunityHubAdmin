@@ -320,9 +320,10 @@ export async function createPlatformAnnouncementAction(
                     console.warn("In-app notifications batch write notice:", notifErr);
                 }
 
-                // Email broadcast via Brevo
+                // Email broadcast via Brevo (Strictly isolated in BCC)
                 if (params.sendEmail) {
                     try {
+                        const isEmergency = params.type === 'Emergency';
                         const emailRecipients: { email: string; name: string }[] = [];
                         const FETCH_CHUNK = 30;
                         for (let i = 0; i < recipientIds.length; i += FETCH_CHUNK) {
@@ -330,26 +331,24 @@ export async function createPlatformAnnouncementAction(
                             const usersSnap = await firestore.collection('users').where('__name__', 'in', chunkIds).get();
                             usersSnap.docs.forEach(doc => {
                                 const d = doc.data();
-                                if (d.email) emailRecipients.push({ email: d.email, name: d.name || '' });
+                                const rawEmail = typeof d.email === 'string' ? d.email.trim() : '';
+                                if (!rawEmail || !rawEmail.includes('@')) return;
+                                const lower = rawEmail.toLowerCase();
+                                if (d.isDemo === true || d.isSeeded === true || doc.id.startsWith('demo_') || lower.endsWith('@example.com') || lower.endsWith('@communityhub.demo')) return;
+                                if (!isEmergency && d.mailingLists?.standard === false) return;
+                                emailRecipients.push({ email: rawEmail, name: d.name || '' });
                             });
                         }
                         
                         if (emailRecipients.length > 0) {
-                            // Verified Brevo platform sender
-                            const senderEmail = process.env.BREVO_SENDER_EMAIL || 'info@my-community-hub.co.uk';
-                            
-                            // Brevo allows BCC recipients per batch; chunk to ensure deliverability
-                            const SEND_CHUNK = 90; 
-                            for (let i = 0; i < emailRecipients.length; i += SEND_CHUNK) {
-                                const bccChunk = emailRecipients.slice(i, i + SEND_CHUNK);
-                                const emailResult = await sendEmail({
-                                    to: [{ email: senderEmail, name: 'Community Hub Platform' }],
-                                    bcc: bccChunk,
-                                    subject: displaySubject,
-                                    htmlContent: `<h2>${displaySubject}</h2><hr/>${params.message}`,
-                                });
-                                console.log(`Dispatched announcement email chunk (${bccChunk.length} recipients):`, emailResult);
-                            }
+                            const emailResult = await sendEmail({
+                                to: [],
+                                bcc: emailRecipients,
+                                forceBcc: true,
+                                subject: displaySubject,
+                                htmlContent: `<h2>${displaySubject}</h2><hr/>${params.message}`,
+                            });
+                            console.log(`Dispatched announcement BCC email (${emailRecipients.length} recipients):`, emailResult);
                         } else {
                             console.log("No email addresses found for recipient IDs, skipping email dispatch.");
                         }

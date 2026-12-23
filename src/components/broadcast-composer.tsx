@@ -46,6 +46,8 @@ import Image from 'next/image';
 import { useToast } from "@/hooks/use-toast";
 import { useUser, useFirestore } from "@/firebase";
 import { createPlatformAnnouncementAction, getTargetAudienceCountAction } from "@/lib/actions/announcementActions";
+import { sendEmail } from "@/lib/actions/emailActions";
+import { sendPushNotificationAction } from "@/lib/actions/notificationActions";
 import { MultiSelect } from "./ui/multi-select";
 import { CommunitySelector, type CommunitySelection } from "./community-selector";
 import { Badge } from "./ui/badge";
@@ -59,6 +61,7 @@ import {
     query, 
     where, 
     addDoc, 
+    setDoc,
     serverTimestamp, 
     Timestamp, 
     writeBatch 
@@ -359,19 +362,25 @@ export function BroadcastComposer() {
             const finalAudience = getPrunedAudience();
             
             if (db) {
-                // Direct Client Firestore saving
+                // Direct Client Firestore saving (100% resilient on Firebase App Hosting)
                 const targetNames = resolvedNames.length > 0 ? resolvedNames : (audienceType === 'all' ? ['All Platform Users'] : (audienceType === 'roles' ? selectedRoles : ['Geographical Route Resolution Active']));
+                const isEmergency = selectedTier === 'emergency';
+                const isUrgent = selectedTier === 'urgent';
+                const announcementType = isEmergency ? 'Emergency' : 'Standard';
+                const announcementSeverity = isUrgent ? 'urgent' : 'normal';
                 
                 const announcementData: any = {
                     subject,
                     message,
                     image: image || null,
-                    type: selectedTier === 'emergency' ? 'Emergency' : 'Standard',
-                    severity: selectedTier === 'urgent' ? 'urgent' : 'normal',
+                    type: announcementType,
+                    severity: announcementSeverity,
                     status: isImmediate ? "Live" : "Scheduled",
                     audience: finalAudience,
                     showOnLoginPage,
                     sendEmail: sendAsEmail,
+                    notificationsDispatched: isImmediate,
+                    ...(isImmediate ? { notificationsDispatchedAt: serverTimestamp() } : {}),
                     scheduledDates: isImmediate ? new Date().toLocaleDateString() : (startDate && endDate ? `${startDate.toLocaleDateString()} - ${endDate.toLocaleDateString()}` : "Not specified"),
                     startDate: !isImmediate && startDate ? Timestamp.fromDate(new Date(startDate)) : null,
                     endDate: !isImmediate && endDate ? Timestamp.fromDate(new Date(endDate)) : null,
@@ -386,31 +395,218 @@ export function BroadcastComposer() {
 
                 const newRef = await addDoc(collection(db, 'announcements'), announcementData);
 
-                // Dispatches background server actions for Push / Email / Audit
+                // Log audit trail directly via authenticated client Firestore
                 try {
-                    await createPlatformAnnouncementAction({
-                        announcementId: newRef.id,
-                        userId: user.uid,
-                        subject,
-                        message,
-                        image,
-                        type: selectedTier === 'emergency' ? 'Emergency' : 'Standard',
-                        severity: selectedTier === 'urgent' ? 'urgent' : 'normal',
-                        status: isImmediate ? "Live" : "Scheduled",
-                        audience: finalAudience as any,
-                        showOnLoginPage,
-                        sendEmail: sendAsEmail,
-                        scheduledDates: isImmediate ? new Date().toLocaleDateString() : (startDate && endDate ? `${startDate.toLocaleDateString()} - ${endDate.toLocaleDateString()}` : "Not specified"),
-                        startDate: !isImmediate ? startDate : null,
-                        endDate: !isImmediate ? endDate : null,
-                        scope: 'platform',
-                        sentBy: senderIdentity,
+                    await addDoc(collection(db, 'audit_log'), {
+                        adminId: user.uid,
+                        adminName: senderIdentity,
+                        action: isEmergency ? 'emergency_broadcast_dispatched' : 'platform_announcement_created',
+                        category: 'Broadcasts & Dispatches',
+                        details: `Dispatched ${announcementType} platform broadcast: "${subject}" (Status: ${isImmediate ? 'Live' : 'Scheduled'}, Audience: ${finalAudience.type || 'all'}, Email BCC: ${sendAsEmail ? 'Yes' : 'No'})`,
+                        timestamp: serverTimestamp(),
+                        targetObject: {
+                            id: newRef.id,
+                            name: subject,
+                            type: 'Platform Announcement',
+                        },
+                        metadata: {
+                            type: announcementType,
+                            severity: announcementSeverity,
+                            status: isImmediate ? 'Live' : 'Scheduled',
+                            showOnLoginPage,
+                            sendEmail: sendAsEmail,
+                            targetNames,
+                        },
                     });
-                } catch (actionErr) {
-                    console.warn("Background notification / email dispatch notice:", actionErr);
+                } catch (auditErr) {
+                    console.warn("Audit log write notice:", auditErr);
                 }
 
-                toast({ title: "Broadcast Dispatched", description: "Announcement is live and active." });
+                let bccSentCount = 0;
+                let emailDispatchError: string | null = null;
+
+                if (isImmediate) {
+                    const priorityPrefix = isEmergency ? '🚨 EMERGENCY: ' : (isUrgent ? '⚠️ URGENT: ' : '');
+                    const displaySubject = `${priorityPrefix}${subject}`;
+
+                    // Resolve targeted users directly via authenticated client Firestore
+                    const usersSnap = await getDocs(collection(db, 'users'));
+                    let targetCommunitySet = new Set<string>();
+                    const audLoc = finalAudience as any;
+
+                    if (finalAudience.type === 'location') {
+                        const audComms: string[] = audLoc.communities || [];
+                        const audRegs: string[] = audLoc.regions || [];
+                        const audStates: string[] = audLoc.states || [];
+                        const audCountries: string[] = audLoc.countries || [];
+
+                        if (audComms.length > 0) {
+                            audComms.forEach((id) => targetCommunitySet.add(id));
+                        } else if (audRegs.length > 0 || audStates.length > 0 || audCountries.length > 0) {
+                            const commsSnap = await getDocs(collection(db, 'communities'));
+                            commsSnap.forEach((cDoc) => {
+                                const c = cDoc.data();
+                                if (
+                                    (audRegs.length > 0 && ((c.regionId && audRegs.includes(c.regionId)) || (c.region && resolvedNames.includes(c.region)))) ||
+                                    (audStates.length > 0 && ((c.stateId && audStates.includes(c.stateId)) || (c.state && resolvedNames.includes(c.state)))) ||
+                                    (audCountries.length > 0 && ((c.countryId && audCountries.includes(c.countryId)) || (c.country && resolvedNames.includes(c.country))))
+                                ) {
+                                    targetCommunitySet.add(cDoc.id);
+                                }
+                            });
+                        }
+                    }
+
+                    const roleTargets = new Set<string>(
+                        finalAudience.type === 'roles' && Array.isArray((finalAudience as any).roles)
+                            ? (finalAudience as any).roles.map((r: string) => r.toLowerCase())
+                            : []
+                    );
+
+                    const recipientIds: string[] = [];
+                    const emailRecipients: { email: string; name?: string }[] = [];
+
+                    usersSnap.forEach((uDoc) => {
+                        const u = uDoc.data();
+                        const uid = uDoc.id;
+                        const rawEmail = typeof u.email === 'string' ? u.email.trim() : '';
+                        const lowerEmail = rawEmail.toLowerCase();
+
+                        // Skip synthetic / demo accounts
+                        if (
+                            u.isDemo === true ||
+                            u.isSeeded === true ||
+                            uid.startsWith('demo_') ||
+                            lowerEmail.endsWith('@example.com') ||
+                            lowerEmail.endsWith('@communityhub.demo')
+                        ) {
+                            return;
+                        }
+
+                        let matched = false;
+                        if (finalAudience.type === 'all') {
+                            matched = true;
+                        } else if (finalAudience.type === 'roles') {
+                            const uRole = String(u.role || '').toLowerCase();
+                            const uAccType = String(u.accountType || '').toLowerCase();
+                            matched = roleTargets.has(uRole) || roleTargets.has(uAccType);
+                        } else if (finalAudience.type === 'location') {
+                            const userComms = [
+                                u.primaryHomeCommunityId,
+                                u.homeCommunityId,
+                                u.communityId,
+                                ...(Array.isArray(u.memberOf) ? u.memberOf : []),
+                            ].filter(Boolean);
+                            matched =
+                                userComms.some((cid: string) => targetCommunitySet.has(cid)) ||
+                                ((audLoc.regions?.length || 0) > 0 && ((u.regionId && audLoc.regions.includes(u.regionId)) || (u.region && resolvedNames.includes(u.region)))) ||
+                                ((audLoc.states?.length || 0) > 0 && ((u.stateId && audLoc.states.includes(u.stateId)) || (u.state && resolvedNames.includes(u.state)))) ||
+                                ((audLoc.countries?.length || 0) > 0 && ((u.countryId && audLoc.countries.includes(u.countryId)) || (u.country && resolvedNames.includes(u.country))));
+                        }
+
+                        if (!matched) return;
+
+                        recipientIds.push(uid);
+
+                        const standardEnabled = u.mailingLists?.standard !== false;
+                        if (rawEmail && rawEmail.includes('@') && (isEmergency || standardEnabled)) {
+                            emailRecipients.push({
+                                email: rawEmail,
+                                name: u.name || u.displayName || '',
+                            });
+                        }
+                    });
+
+                    // 1. Write in-app notifications directly via client Firestore batches
+                    if (recipientIds.length > 0) {
+                        try {
+                            const BATCH_SIZE = 450;
+                            const nowIso = new Date().toISOString();
+                            for (let i = 0; i < recipientIds.length; i += BATCH_SIZE) {
+                                const chunk = recipientIds.slice(i, i + BATCH_SIZE);
+                                const batch = writeBatch(db);
+                                chunk.forEach((recipientId) => {
+                                    const notifRef = doc(collection(db, 'notifications'));
+                                    batch.set(notifRef, {
+                                        recipientId,
+                                        type: 'Platform Announcement',
+                                        subject: displaySubject,
+                                        from: senderIdentity,
+                                        date: nowIso,
+                                        status: 'New',
+                                        relatedId: newRef.id,
+                                    });
+                                });
+                                await batch.commit();
+                            }
+                        } catch (notifErr) {
+                            console.warn("In-app notification batch notice:", notifErr);
+                        }
+
+                        // 2. Best-effort web push dispatch
+                        sendPushNotificationAction({
+                            audience: { type: 'users', value: recipientIds },
+                            notification: {
+                                title: displaySubject,
+                                body: `${senderIdentity}: ${message.replace(/<[^>]*>?/gm, '').substring(0, 100)}...`,
+                                tag: newRef.id,
+                            },
+                        }).catch((pushErr) => console.warn("Push notification notice:", pushErr));
+                    }
+
+                    // 3. Dispatch Brevo emails strictly isolated in BCC
+                    if (sendAsEmail) {
+                        if (emailRecipients.length > 0) {
+                            let brevoConfigOverride: { apiKey?: string; senderEmail?: string; senderName?: string } | undefined;
+                            try {
+                                const brevoSnap = await getDoc(doc(db, 'platform_settings', 'brevo'));
+                                if (brevoSnap.exists()) {
+                                    const bd = brevoSnap.data();
+                                    brevoConfigOverride = {
+                                        apiKey: bd.apiKey,
+                                        senderEmail: bd.senderEmail,
+                                        senderName: bd.senderName || 'Community Hub',
+                                    };
+                                }
+                            } catch (brevoReadErr) {
+                                console.warn("Could not read platform_settings/brevo on client, using server env:", brevoReadErr);
+                            }
+
+                            const emailResult = await sendEmail({
+                                to: [],
+                                bcc: emailRecipients,
+                                forceBcc: true,
+                                subject: displaySubject,
+                                htmlContent: `<h2>${displaySubject}</h2><hr/>${message}`,
+                                brevoConfigOverride,
+                            });
+
+                            if (emailResult.success) {
+                                bccSentCount = emailResult.sentCount ?? emailRecipients.length;
+                                setDoc(doc(db, 'platform_settings', 'brevo'), { lastSentAt: serverTimestamp() }, { merge: true }).catch(() => {});
+                            } else {
+                                emailDispatchError = emailResult.error || 'Brevo email dispatch failed.';
+                            }
+                        } else {
+                            emailDispatchError = 'No eligible user email addresses matched the selected audience.';
+                        }
+                    }
+                }
+
+                if (emailDispatchError) {
+                    toast({
+                        title: "Broadcast Live — Email Warning",
+                        description: `Announcement is live, but email dispatch reported: ${emailDispatchError}`,
+                        variant: "destructive",
+                    });
+                } else if (sendAsEmail && isImmediate) {
+                    toast({
+                        title: "Broadcast & Private BCC Emails Dispatched",
+                        description: `Announcement is live and sent privately via BCC to ${bccSentCount} recipient(s).`,
+                    });
+                } else {
+                    toast({ title: "Broadcast Dispatched", description: isImmediate ? "Announcement is live and active." : "Announcement has been scheduled." });
+                }
                 resetForm();
             } else {
                 // Server action fallback

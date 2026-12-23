@@ -225,7 +225,9 @@ export async function saveLeaderProfile(params: {
       if (validEmailRecipients.length > 0) {
         try {
           await sendEmail({
-            to: validEmailRecipients,
+            to: [],
+            bcc: validEmailRecipients,
+            forceBcc: true,
             subject: `[Action Required] New Leadership Application: ${applicantDisplayName} (${applicationCommunityName})`,
             htmlContent: `
               <div style="font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; border: 1px solid #e5e7eb; border-radius: 8px; padding: 24px;">
