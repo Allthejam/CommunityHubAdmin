@@ -49,7 +49,8 @@ import {
   Contact2,
   Star,
   Video,
-  QrCode
+  QrCode,
+  Mail
 } from 'lucide-react';
 import { signOut } from 'firebase/auth';
 
@@ -119,6 +120,7 @@ const mainAdminMenuItems = [
     label: 'Marketing',
     icon: Megaphone,
     subItems: [
+      { href: '/admin/partner-mailer', label: 'Partner & Group Mailer', icon: Mail },
       { href: '/admin/marketing', label: 'Content Generation', icon: Sparkles },
       { href: '/admin/market-research', label: 'Market Research', icon: BarChart3 },
       { href: '/admin/marketing/manuals', label: 'Instruction Manuals', icon: BookOpen },
@@ -142,6 +144,7 @@ const teamManagementMenuItems = [
 
 const announcementMenuItems = [
     { href: '/admin/announcements', label: 'Announcements', icon: Megaphone },
+    { href: '/admin/partner-mailer', label: 'Partner & Group Mailer', icon: Mail },
     { href: '/admin/emergency-broadcasts', label: 'Broadcast Log', icon: FileClock },
     { href: '/admin/special-access', label: 'Special Access', icon: KeyRound },
 ];

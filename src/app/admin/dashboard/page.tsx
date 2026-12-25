@@ -19,7 +19,8 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
-  AlertCircle
+  AlertCircle,
+  Mail
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import Link from "next/link";
@@ -34,6 +35,7 @@ import UserSignupsChart from "@/components/admin-dashboard/user-signups-chart";
 import AccountTypesChart from "@/components/admin-dashboard/account-types-chart";
 import AdvertTypesChart from "@/components/admin-dashboard/advert-types-chart";
 import { getNationalEmergencyPlansOverviewAction } from "@/lib/actions/adminEmergencyPlanActions";
+import { PartnerBulletinBox } from "@/components/partner-bulletin-box";
 
 import { cn, isActualMember } from "@/lib/utils";
 
@@ -273,7 +275,13 @@ export default function AdminDashboardPage() {
               Real-time platform metrics, governance queues, and community oversight.
           </p>
         </div>
-        <div className="flex items-center gap-2 self-start sm:self-auto">
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <Button asChild size="sm" variant="outline" className="font-bold shadow-sm border-primary/30 bg-background/80">
+            <Link href="/admin/partner-mailer">
+              <Mail className="h-4 w-4 mr-1.5 text-primary" />
+              Partner &amp; Group Mailer
+            </Link>
+          </Button>
           <Button asChild size="sm" className="font-bold shadow-sm">
             <Link href="/admin/announcements">
               Create Broadcast
@@ -281,6 +289,9 @@ export default function AdminDashboardPage() {
           </Button>
         </div>
       </div>
+
+      {/* Internal Staff & Partner HQ Bulletin Box */}
+      <PartnerBulletinBox dashboardGroup="staff" />
 
       {/* KPI Cards Grid */}
       <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">

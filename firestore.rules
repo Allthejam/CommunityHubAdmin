@@ -326,6 +326,11 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    match /partner_dispatches/{dispatchId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
     match /community_reports/{reportId} {
         allow create: if isSignedIn();
         allow read: if isLeaderOf(resource.data.communityId) || 
