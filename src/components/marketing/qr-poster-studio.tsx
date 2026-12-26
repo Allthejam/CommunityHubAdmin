@@ -143,9 +143,9 @@ export const POSTER_ACCOUNT_CONFIGS: PosterAccountConfig[] = [
       'Full Business Directory listing, local offers, and community event promotion',
       'Interactive eCommerce Storefront with Click & Collect and local Courier delivery',
       'Zero commission per order — keep your margins inside the local economy',
-      '40%+ of subscription revenue stays directly in your local community',
+      '70% of subscription revenue stays directly in your local community',
     ],
-    shortPills: ['0% Order Commission', 'Local Directory & Offers', 'Courier & Click-Collect', '40%+ Town Reinvestment'],
+    shortPills: ['0% Order Commission', 'Local Directory & Offers', 'Courier & Click-Collect', '70% Town Reinvestment'],
     ctaInstruction: 'Scan to Register Your Business',
     socialCtaButton: 'List Your Business on the High Street →',
     usesCommunityParam: true,
@@ -167,14 +167,14 @@ export const POSTER_ACCOUNT_CONFIGS: PosterAccountConfig[] = [
         ? `Step Up & Lead ${town}’s Digital Community Hub.`
         : 'Step Up & Lead Your Town’s Digital Community Hub.',
     defaultSubheadline: () =>
-      'Empower local residents, champion independent High Street shops, coordinate civil resilience, and earn 40%+ local revenue share.',
+      'Empower local residents, champion independent High Street shops, coordinate civil resilience, and earn an uncapped 70% local revenue share.',
     bullets: [
-      'Earn 40%–70% revenue share to fund local projects or run a sustainable hub',
+      'Earn an uncapped 70% revenue share to fund local projects or run a sustainable hub',
       'Publish 8:00 AM Leader Notices, Community Polls, Petitions & What’s On guides',
       'Approve local High Street businesses, charities, and community couriers',
       'Coordinate local Emergency & Civil Resilience (CEAP) protocols and volunteers',
     ],
-    shortPills: ['40%–70% Revenue Share', 'Champion Local Shops', 'Polls & Morning Notices', 'Civil Resilience Tools'],
+    shortPills: ['70% Uncapped Revenue Share', 'Champion Local Shops', 'Polls & Morning Notices', 'Civil Resilience Tools'],
     ctaInstruction: 'Scan to Apply as a Community Leader',
     socialCtaButton: 'Apply to Lead Your Town Hub →',
     usesCommunityParam: true,
@@ -803,8 +803,8 @@ function buildDefaultSocialCopy(params: {
   if (platform === 'linkedin') {
     const bodyByKey: Record<PosterAccountTypeKey, string> = {
       personal: `Local civic updates shouldn't be buried inside noisy social media algorithms.\n\nCommunity Hub brings ${place} together in one verified digital town square — combining an 8:00 AM Daily Morning Briefing (weather, 30-mile roadworks, and school alerts), a Virtual High Street supporting independent retailers, and built-in civil emergency resilience.\n\nResidents can join completely free here:\n👉 ${signupUrl}`,
-      business: `Independent High Street businesses are the backbone of ${place}.\n\nOn Community Hub’s Virtual High Street, local shops, cafes, and trades reach verified local residents with:\n• 0% commission per order (keep 100% of your margins)\n• Click & Collect plus local Community Courier doorstep delivery\n• 40%+ of subscription revenue reinvested directly back into ${place}\n\nRegister your business profile today:\n👉 ${signupUrl}`,
-      leader: `We’re looking for community-minded leaders to champion ${place} on Community Hub.\n\nWhether you serve on a Community Council, run a local association, or care deeply about your town, Community Leaders coordinate local High Street growth, morning bulletins, polls, and civil resilience — while earning 40%–70% local revenue share to fund town initiatives.\n\nApply to lead ${place}’s hub:\n👉 ${signupUrl}`,
+      business: `Independent High Street businesses are the backbone of ${place}.\n\nOn Community Hub’s Virtual High Street, local shops, cafes, and trades reach verified local residents with:\n• 0% commission per order (keep 100% of your margins)\n• Click & Collect plus local Community Courier doorstep delivery\n• 70% of subscription revenue reinvested directly back into ${place}\n\nRegister your business profile today:\n👉 ${signupUrl}`,
+      leader: `We’re looking for community-minded leaders to champion ${place} on Community Hub.\n\nWhether you serve on a Community Council, run a local association, or care deeply about your town, Community Leaders coordinate local High Street growth, morning bulletins, polls, and civil resilience — while earning an uncapped 70% local revenue share to fund town initiatives.\n\nApply to lead ${place}’s hub:\n👉 ${signupUrl}`,
       enterprise: `Does your organisation serve ${place} and surrounding communities?\n\nCommunity Hub’s Enterprise Directory connects multi-branch businesses, regional employers, and community organisations directly with verified residents — with zero pay-per-click waste.\n\nExplore Enterprise registration:\n👉 ${signupUrl}`,
       regional: `Built for Regional Councils, National Park Authorities, and statutory agencies.\n\nMap your GeoJSON boundary once on Community Hub to dispatch verified regional broadcasts, public consultations, and multi-community severe weather or utility alerts directly to residents.\n\nRequest Regional Network access:\n👉 ${signupUrl}`,
       national: `Looking for brand-safe, ethical UK sponsorship without pay-per-click inflation?\n\nCommunity Hub offers flat-rate national sponsorship across connected UK towns and villages — with revenue directly supporting local community infrastructure.\n\nLearn more:\n👉 ${signupUrl}`,

@@ -36,6 +36,7 @@ import {
   Megaphone,
   Lock,
   ArrowLeft,
+  Clock,
 } from 'lucide-react';
 import Link from 'next/link';
 import {
@@ -198,6 +199,28 @@ type PresetTemplate = {
 
 const PRESET_TEMPLATES: PresetTemplate[] = [
   {
+    id: 'leader_welcome',
+    label: '👑 Leader Welcome & 70% Revenue Guide',
+    icon: Crown,
+    theme: 'royal',
+    badgeLabel: '👑 Official Community Leader Welcome',
+    subject: 'Welcome {{firstName}} to Your Community Hub Leadership Account ({{community}})!',
+    greeting: 'Welcome {{name}} to Your Community Hub Leadership Account!',
+    body: `Congratulations on stepping up to lead {{community}} on My Community Hub! You now have access to the full power of Community Hub, your Leader Back-Office, and our local Broadcast, Push Notification & 8:00 AM Daily Briefing systems.\n\n⏳ IMPORTANT 14-DAY REGISTRATION WINDOW:\nYou have 14 days from signup to complete your Leader Registration (Profile & Terms, Community Boundary Map, and Stripe Payout Verification). If registration is not completed within 14 days, your account automatically reverts to a standard Personal Account.\n\n✅ YOUR 4-STEP LAUNCH CHECKLIST:\n1. Back-Office Settings & Boundary Map (/leader/onboarding & /leader/settings): Lock in your town boundary and High Street Centre Pin.\n2. Financials & Stripe Connect (/leader/financials): Link your Stripe payout account so your standard 70% revenue share pays directly to you.\n3. Town "About" & What's On Showcase (/leader/about): Fill in your town description and photos so residents and shops see a thriving hub.\n4. Print Your Town QR Posters (/leader/qr-posters): Every QR code embeds {{community}}'s Hub ID automatically!\n\n💷 YOUR STANDARD 70% REVENUE SHARE (UNCAPPED — NO SUBSCRIPTION LIMIT!):\nLocal business subscriptions keep the platform running and reward your leadership at a standard 70% share:\n• 20 Local Businesses (£20/mo) = £280/month (£3,360/year)\n• 20 Businesses + 20 High Street Storefronts (£30/mo) = £420/month (£5,040/year)\n• 40 Local Businesses (£20/mo) = £560/month (£6,720/year)\n• 40 Businesses + 20 Storefronts = £700/month (£8,400/year)\nThere is zero cap on how many shops, trades, cafés, B&Bs, and Enterprise Partners you sign up!`,
+    ctaLabel: 'Complete Your Leader Registration',
+  },
+  {
+    id: 'leader_halfway',
+    label: '⏳ 7-Day Leader Setup Reminder',
+    icon: Clock,
+    theme: 'amber',
+    badgeLabel: '⏳ 14-Day Leader Window Reminder',
+    subject: 'Reminder for {{firstName}}: Complete Your {{community}} Leader Registration',
+    greeting: 'Don’t Lose Your {{community}} Leadership Claim, {{firstName}}!',
+    body: `This is a friendly halfway reminder that new Community Leader accounts have a 14-day window to complete Leader Registration (Boundary Map, About Showcase & Stripe Payout Verification on the Financials page).\n\nIf registration is not completed before your 14-day window ends, your account automatically reverts to a standard Personal Account and opens {{community}} for another applicant.\n\nFinishing setup takes just a few minutes and locks in your standard 70% uncapped revenue share (e.g. 20 businesses = £280/mo • 20 businesses + 20 storefronts = £420/mo • 40 businesses + 20 storefronts = £700/mo — with no upper limit!).`,
+    ctaLabel: 'Finish My Leader Setup Now',
+  },
+  {
     id: 'festive',
     label: '🎄 Festive / Seasonal Greeting',
     icon: Gift,
@@ -278,6 +301,7 @@ type ResolvedPartnerUser = {
   groups: PartnerGroupKey[];
   primaryGroupLabel: string;
   dashboardUrl: string;
+  isIncompleteTrialLeader?: boolean;
 };
 
 type PartnerDispatchDoc = {
@@ -592,6 +616,10 @@ export default function PartnerGroupMailerPage() {
 
         const groups = classifyUserPartnerGroups(raw, uid, businessOwnerUids);
         const firstGroupCfg = PARTNER_GROUPS.find((g) => groups.includes(g.key));
+        const isIncompleteTrialLeader =
+          groups.includes('leaders') &&
+          raw.onboardingCompleted !== true &&
+          Boolean(raw.leaderTrialExpiresAt);
 
         const entry: ResolvedPartnerUser = {
           uid,
@@ -601,6 +629,7 @@ export default function PartnerGroupMailerPage() {
           groups,
           primaryGroupLabel: firstGroupCfg?.shortLabel || 'Individual Pick',
           dashboardUrl: firstGroupCfg?.dashboardUrl || `${BASE_MAIN_URL}/home`,
+          isIncompleteTrialLeader,
         };
 
         if (email && email.includes('@')) {
@@ -756,6 +785,11 @@ export default function PartnerGroupMailerPage() {
     }
     return counts;
   }, [allPartnerUsers]);
+
+  const incompleteTrialLeaders = React.useMemo(
+    () => allPartnerUsers.filter((u) => u.isIncompleteTrialLeader),
+    [allPartnerUsers]
+  );
 
   // Final deduplicated recipients list
   const resolvedRecipients = React.useMemo(() => {
@@ -1319,7 +1353,22 @@ export default function PartnerGroupMailerPage() {
                     General resident accounts are automatically excluded from group selection.
                   </CardDescription>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 text-xs font-bold border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300 hover:bg-amber-500/20"
+                    onClick={() => {
+                      setSelectedGroups([]);
+                      setHandPickedUids(incompleteTrialLeaders.map((u) => u.uid));
+                      const reminderPreset = PRESET_TEMPLATES.find((p) => p.id === 'leader_halfway');
+                      if (reminderPreset) applyPreset(reminderPreset);
+                    }}
+                  >
+                    <Clock className="h-3.5 w-3.5 mr-1" />
+                    Incomplete 14-Day Trial Leaders ({incompleteTrialLeaders.length})
+                  </Button>
                   <Button
                     type="button"
                     variant="outline"
@@ -1334,9 +1383,12 @@ export default function PartnerGroupMailerPage() {
                     variant="ghost"
                     size="sm"
                     className="h-7 text-xs"
-                    onClick={() => setSelectedGroups([])}
+                    onClick={() => {
+                      setSelectedGroups([]);
+                      setHandPickedUids([]);
+                    }}
                   >
-                    Clear Groups
+                    Clear Selection
                   </Button>
                 </div>
               </div>
