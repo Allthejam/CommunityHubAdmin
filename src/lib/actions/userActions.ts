@@ -71,6 +71,7 @@ const OWNER_DEFAULT_PERMISSIONS = {
     actionRecalculateHubStats: true,
     actionManageAppraisalsAndPay: true,
     actionManageShoppingControls: true,
+    actionSendPartnerMailer: true,
 };
 
 export async function checkAndCreateMailingListsAction(userId: string): Promise<ActionResponse> {

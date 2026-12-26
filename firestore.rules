@@ -328,7 +328,18 @@ service cloud.firestore {
 
     match /partner_dispatches/{dispatchId} {
       allow read: if isSignedIn();
-      allow write: if isAdmin();
+      allow write: if isSignedIn() && (
+        request.auth.token.get('email', '') == 'allan_jamieson@outlook.com' ||
+        (
+          exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          (
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', '') in ['owner', 'Owner'] ||
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('accountType', '') in ['owner', 'Owner'] ||
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('email', '') == 'allan_jamieson@outlook.com' ||
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('permissions', {}).get('actionSendPartnerMailer', false) == true
+          )
+        )
+      );
     }
 
     match /community_reports/{reportId} {

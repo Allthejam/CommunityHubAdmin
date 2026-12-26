@@ -176,8 +176,16 @@ export default function AdminHeader() {
   const isOwner = React.useMemo(() => {
     if (!user) return false;
     const normalizedEmail = user.email?.toLowerCase().trim();
-    return normalizedEmail === MASTER_OWNER_EMAIL || userProfile?.role?.toLowerCase() === 'owner';
+    return (
+      normalizedEmail === MASTER_OWNER_EMAIL ||
+      userProfile?.role?.toLowerCase() === 'owner' ||
+      userProfile?.accountType?.toLowerCase() === 'owner'
+    );
   }, [user, userProfile]);
+
+  const canUsePartnerMailer = React.useMemo(() => {
+    return isOwner || userProfile?.permissions?.actionSendPartnerMailer === true;
+  }, [isOwner, userProfile]);
 
   const isOwnerInactive = React.useMemo(() => {
     if (!owners || owners.length === 0 || !legacyData) return false;
@@ -211,7 +219,25 @@ export default function AdminHeader() {
     { href: '/admin/law-enforcement', label: 'Law Enforcement', icon: Shield },
   ];
   
-  const allMenuItems = [...mainAdminMenuItems, ...teamManagementMenuItems, ...announcementMenuItems, ...settingsMenuItems];
+  const visibleMainAdminMenuItems = React.useMemo(() => {
+    return mainAdminMenuItems.map((item) => {
+      if (!item.subItems) return item;
+      return {
+        ...item,
+        subItems: item.subItems.filter(
+          (sub) => sub.href !== '/admin/partner-mailer' || canUsePartnerMailer
+        ),
+      };
+    });
+  }, [canUsePartnerMailer]);
+
+  const visibleAnnouncementMenuItems = React.useMemo(() => {
+    return announcementMenuItems.filter(
+      (item) => item.href !== '/admin/partner-mailer' || canUsePartnerMailer
+    );
+  }, [canUsePartnerMailer]);
+
+  const allMenuItems = [...visibleMainAdminMenuItems, ...teamManagementMenuItems, ...visibleAnnouncementMenuItems, ...settingsMenuItems];
   
   const showLeaderDashboard = isOwner || 
                              userProfile?.role?.toLowerCase() === 'admin' || 
@@ -239,7 +265,7 @@ export default function AdminHeader() {
         <nav className="hidden md:flex flex-1 items-center justify-center overflow-hidden">
              {isMounted && (
                <div className="flex items-center gap-1 justify-center flex-wrap">
-                {mainAdminMenuItems.map((item) => (
+                {visibleMainAdminMenuItems.map((item) => (
                    item.subItems ? (
                     <DropdownMenu key={item.label}>
                         <DropdownMenuTrigger asChild>
@@ -311,7 +337,7 @@ export default function AdminHeader() {
                             </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent>
-                            {announcementMenuItems.map(item => (
+                            {visibleAnnouncementMenuItems.map(item => (
                                 <DropdownMenuItem key={item.href} asChild>
                                     <Link href={item.href}>
                                         <item.icon className="mr-2 h-4 w-4" />

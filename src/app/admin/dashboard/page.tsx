@@ -27,8 +27,8 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import * as React from "react";
-import { useFirestore, useCollection, useMemoFirebase, useUser } from "@/firebase";
-import { collection, query, where, or, and } from "firebase/firestore";
+import { useFirestore, useCollection, useMemoFirebase, useUser, useDoc } from "@/firebase";
+import { collection, query, where, or, and, doc } from "firebase/firestore";
 import { type Announcement } from "@/lib/announcement-data";
 import { type Notification } from "@/lib/types/notifications";
 import UserSignupsChart from "@/components/admin-dashboard/user-signups-chart";
@@ -42,6 +42,19 @@ import { cn, isActualMember } from "@/lib/utils";
 export default function AdminDashboardPage() {
     const db = useFirestore();
     const { user } = useUser();
+
+    const currentUserRef = useMemoFirebase(() => (db && user ? doc(db, "users", user.uid) : null), [db, user?.uid]);
+    const { data: currentUserProfile } = useDoc<any>(currentUserRef);
+
+    const canUsePartnerMailer = React.useMemo(() => {
+        if (!user) return false;
+        const emailLower = user.email?.toLowerCase().trim();
+        const isOwner =
+            emailLower === 'allan_jamieson@outlook.com' ||
+            currentUserProfile?.role?.toLowerCase() === 'owner' ||
+            currentUserProfile?.accountType?.toLowerCase() === 'owner';
+        return isOwner || currentUserProfile?.permissions?.actionSendPartnerMailer === true;
+    }, [user, currentUserProfile]);
 
     const usersQuery = useMemoFirebase(() => db ? collection(db, "users") : null, [db]);
     const { data: users, isLoading: usersLoading } = useCollection(usersQuery);
@@ -276,12 +289,14 @@ export default function AdminDashboardPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
-          <Button asChild size="sm" variant="outline" className="font-bold shadow-sm border-primary/30 bg-background/80">
-            <Link href="/admin/partner-mailer">
-              <Mail className="h-4 w-4 mr-1.5 text-primary" />
-              Partner &amp; Group Mailer
-            </Link>
-          </Button>
+          {canUsePartnerMailer && (
+            <Button asChild size="sm" variant="outline" className="font-bold shadow-sm border-primary/30 bg-background/80">
+              <Link href="/admin/partner-mailer">
+                <Mail className="h-4 w-4 mr-1.5 text-primary" />
+                Partner &amp; Group Mailer
+              </Link>
+            </Button>
+          )}
           <Button asChild size="sm" className="font-bold shadow-sm">
             <Link href="/admin/announcements">
               Create Broadcast

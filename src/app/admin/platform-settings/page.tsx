@@ -38,7 +38,8 @@ import { Separator } from "@/components/ui/separator";
 import { useToast } from "@/hooks/use-toast";
 import { Input } from "@/components/ui/input";
 import { useUser, useFirestore, useMemoFirebase } from "@/firebase";
-import { collection, onSnapshot, query, where, doc } from "firebase/firestore";
+import { collection, onSnapshot, query, where, doc, updateDoc, setDoc, addDoc, serverTimestamp } from "firebase/firestore";
+import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { useSearchParams } from "next/navigation";
 import { savePlatformRolesAction, runSaveCommunityTeamPermissions } from "@/lib/actions/teamActions";
@@ -101,6 +102,7 @@ const initialPermissions = {
     viewSettings: false,
 
     // Restricted Actions
+    actionSendPartnerMailer: false,
     actionSetTeamPermissions: false,
     actionViewStaffProfiles: false,
     actionViewUserProfile: false,
@@ -200,6 +202,7 @@ const permissionGroups = [
         title: "Restricted Actions",
         icon: Lock,
         permissions: [
+            { key: 'actionSendPartnerMailer', label: 'Partner & Group Mailer (Metered Brevo Email)' },
             { key: 'actionSetTeamPermissions', label: 'Edit Staff Permissions' },
             { key: 'actionViewStaffProfiles', label: 'View All Staff Profiles' },
             { key: 'actionManageAppraisalsAndPay', label: 'Manage Salaries & Performance' },
@@ -316,25 +319,65 @@ function PlatformSettingsForm() {
     setIsSavingDashboardAccess(true);
     const newPermissions = { ...permissions, viewDashboard: checked };
     setPermissions(newPermissions);
-    const result = await runSaveCommunityTeamPermissions({
-        memberId: selectedStaffId,
-        permissions: newPermissions,
-        communityId: 'platform',
-        updaterId: user.uid,
-        profileType: 'primary'
-    });
-    setIsSavingDashboardAccess(false);
-    if (result.success) toast({ title: "Dashboard Access Updated" });
-    else toast({ title: "Error", description: result.error, variant: "destructive" });
+    try {
+      if (db) {
+        await updateDoc(doc(db, 'users', selectedStaffId), {
+          permissions: newPermissions,
+          updatedAt: serverTimestamp(),
+        });
+        toast({ title: "Dashboard Access Updated" });
+      } else {
+        const result = await runSaveCommunityTeamPermissions({
+          memberId: selectedStaffId,
+          permissions: newPermissions,
+          communityId: 'platform',
+          updaterId: user.uid,
+          profileType: 'primary',
+        });
+        if (result.success) toast({ title: "Dashboard Access Updated" });
+        else toast({ title: "Error", description: result.error, variant: "destructive" });
+      }
+    } catch (err: any) {
+      toast({ title: "Error", description: err.message || "Failed to update dashboard access.", variant: "destructive" });
+    } finally {
+      setIsSavingDashboardAccess(false);
+    }
   };
 
   const handleSavePermissions = async () => {
     if (!selectedStaffId || !user) return;
     setIsSavingPermissions(true);
-    const result = await runSaveCommunityTeamPermissions({ memberId: selectedStaffId, permissions, communityId: 'platform', updaterId: user.uid, profileType: 'primary' });
-    if (result.success) toast({ title: "Permissions Saved" });
-    else toast({ title: "Error", description: result.error, variant: "destructive" });
-    setIsSavingPermissions(false);
+    try {
+      if (db) {
+        await updateDoc(doc(db, 'users', selectedStaffId), {
+          permissions,
+          updatedAt: serverTimestamp(),
+        });
+        addDoc(collection(db, 'audit_log'), {
+          adminId: user.uid,
+          action: 'staff_permissions_updated',
+          category: 'Access & Security',
+          details: `Updated staff permissions for ${selectedMember?.name || selectedStaffId} (Partner Mailer: ${permissions.actionSendPartnerMailer ? 'Granted' : 'Restricted'}).`,
+          timestamp: serverTimestamp(),
+          targetUser: { id: selectedStaffId, name: selectedMember?.name || selectedStaffId },
+        }).catch(() => {});
+        toast({ title: "Permissions Saved" });
+      } else {
+        const result = await runSaveCommunityTeamPermissions({
+          memberId: selectedStaffId,
+          permissions,
+          communityId: 'platform',
+          updaterId: user.uid,
+          profileType: 'primary',
+        });
+        if (result.success) toast({ title: "Permissions Saved" });
+        else toast({ title: "Error", description: result.error, variant: "destructive" });
+      }
+    } catch (err: any) {
+      toast({ title: "Error", description: err.message || "Failed to save permissions.", variant: "destructive" });
+    } finally {
+      setIsSavingPermissions(false);
+    }
   };
 
   const handleSaveRole = async () => {
@@ -347,12 +390,23 @@ function PlatformSettingsForm() {
       } else {
           newRoles = [...platformRoles, { name: newRoleName, description: newRoleDescription }];
       }
-      const result = await savePlatformRolesAction(newRoles);
-      if (result.success) {
+      try {
+        if (db) {
+          await setDoc(doc(db, 'platform_settings', 'roles'), { roleList: newRoles }, { merge: true });
           toast({ title: "Role Saved" });
           setIsRoleDialogOpen(false);
-      } else toast({ title: "Error", description: result.error, variant: 'destructive' });
-      setIsSavingRole(false);
+        } else {
+          const result = await savePlatformRolesAction(newRoles);
+          if (result.success) {
+              toast({ title: "Role Saved" });
+              setIsRoleDialogOpen(false);
+          } else toast({ title: "Error", description: result.error, variant: 'destructive' });
+        }
+      } catch (err: any) {
+        toast({ title: "Error", description: err.message || "Failed to save role.", variant: 'destructive' });
+      } finally {
+        setIsSavingRole(false);
+      }
   };
 
   const handleRunDiagnostics = async () => {
@@ -494,8 +548,21 @@ function PlatformSettingsForm() {
                                 </div>
                                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                                     {group.permissions.map(perm => (
-                                        <div key={perm.key} className="flex items-center justify-between p-3 rounded-lg border bg-card hover:bg-secondary/50 transition-colors">
-                                            <Label htmlFor={perm.key} className="text-sm font-normal flex-1 pr-2 cursor-pointer">{perm.label}</Label>
+                                        <div
+                                            key={perm.key}
+                                            className={cn(
+                                                "flex items-center justify-between p-3 rounded-lg border bg-card hover:bg-secondary/50 transition-colors",
+                                                perm.key === 'actionSendPartnerMailer' && "border-amber-500/40 bg-amber-500/5"
+                                            )}
+                                        >
+                                            <Label htmlFor={perm.key} className="text-sm font-normal flex-1 pr-2 cursor-pointer flex items-center gap-1.5 flex-wrap">
+                                                <span>{perm.label}</span>
+                                                {perm.key === 'actionSendPartnerMailer' && (
+                                                    <Badge className="bg-amber-600 hover:bg-amber-600 text-white text-[9px] uppercase font-black px-1.5 py-0">
+                                                        Metered
+                                                    </Badge>
+                                                )}
+                                            </Label>
                                             <Switch id={perm.key} checked={isOwnerSelected || !!(permissions as any)[perm.key]} onCheckedChange={(checked) => handlePermissionChange(perm.key as any, checked)} disabled={isOwnerSelected} />
                                         </div>
                                     ))}

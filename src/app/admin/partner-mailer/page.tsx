@@ -34,7 +34,10 @@ import {
   Gift,
   Rocket,
   Megaphone,
+  Lock,
+  ArrowLeft,
 } from 'lucide-react';
+import Link from 'next/link';
 import {
   collection,
   doc,
@@ -486,7 +489,7 @@ function applyPreviewTokens(
 }
 
 export default function PartnerGroupMailerPage() {
-  const { user } = useUser();
+  const { user, isUserLoading } = useUser();
   const db = useFirestore();
   const { toast } = useToast();
 
@@ -494,7 +497,17 @@ export default function PartnerGroupMailerPage() {
     () => (user && db ? doc(db, 'users', user.uid) : null),
     [user, db]
   );
-  const { data: userProfile } = useDoc<any>(userProfileRef);
+  const { data: userProfile, isLoading: isProfileLoading } = useDoc<any>(userProfileRef);
+
+  const canUsePartnerMailer = React.useMemo(() => {
+    if (!user) return false;
+    const emailLower = user.email?.toLowerCase().trim();
+    const isOwner =
+      emailLower === 'allan_jamieson@outlook.com' ||
+      userProfile?.role?.toLowerCase() === 'owner' ||
+      userProfile?.accountType?.toLowerCase() === 'owner';
+    return isOwner || userProfile?.permissions?.actionSendPartnerMailer === true;
+  }, [user, userProfile]);
 
   // Audience State
   const [allPartnerUsers, setAllPartnerUsers] = React.useState<ResolvedPartnerUser[]>([]);
@@ -544,7 +557,7 @@ export default function PartnerGroupMailerPage() {
 
   // Load Partner & Directory Users + Communities + Businesses
   React.useEffect(() => {
-    if (!db) return;
+    if (!db || !canUsePartnerMailer) return;
     setLoadingUsers(true);
 
     let usersDocs: any[] = [];
@@ -635,11 +648,11 @@ export default function PartnerGroupMailerPage() {
       unsubBiz();
       unsubUsers();
     };
-  }, [db]);
+  }, [db, canUsePartnerMailer]);
 
   // Load Database Image Gallery (platform_marketing_gallery + community hero photos)
   React.useEffect(() => {
-    if (!db) return;
+    if (!db || !canUsePartnerMailer) return;
 
     let marketingItems: GalleryAsset[] = [];
     let communityItems: GalleryAsset[] = [];
@@ -706,11 +719,11 @@ export default function PartnerGroupMailerPage() {
       unsubGallery();
       unsubProfiles();
     };
-  }, [db]);
+  }, [db, canUsePartnerMailer]);
 
   // Load Past Partner Dispatches
   React.useEffect(() => {
-    if (!db) return;
+    if (!db || !canUsePartnerMailer) return;
     const q = query(collection(db, 'partner_dispatches'), orderBy('createdAt', 'desc'));
     const unsub = onSnapshot(
       q,
@@ -722,7 +735,7 @@ export default function PartnerGroupMailerPage() {
       (err) => console.warn('partner_dispatches listener notice:', err)
     );
     return () => unsub();
-  }, [db]);
+  }, [db, canUsePartnerMailer]);
 
   // Group counts
   const groupCounts = React.useMemo(() => {
@@ -894,6 +907,7 @@ export default function PartnerGroupMailerPage() {
   };
 
   const handleSendTestToSelf = async () => {
+    if (!canUsePartnerMailer) return;
     const adminEmail = user?.email || userProfile?.email;
     if (!adminEmail) {
       toast({ title: 'Missing Admin Email', description: 'Could not detect your account email.', variant: 'destructive' });
@@ -951,7 +965,7 @@ export default function PartnerGroupMailerPage() {
   };
 
   const handleDeployDispatch = async () => {
-    if (!user || !db) return;
+    if (!user || !db || !canUsePartnerMailer) return;
     if (!subject.trim() || !messageBody.trim()) {
       toast({
         title: 'Subject & Message Required',
@@ -1165,6 +1179,45 @@ export default function PartnerGroupMailerPage() {
     amber: 'bg-gradient-to-r from-amber-900 via-amber-700 to-orange-700 text-white border-amber-400/40',
     slate: 'bg-gradient-to-r from-slate-900 via-slate-800 to-slate-700 text-white border-slate-400/40',
   };
+
+  if (isUserLoading || isProfileLoading) {
+    return (
+      <div className="flex h-80 items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      </div>
+    );
+  }
+
+  if (!canUsePartnerMailer) {
+    return (
+      <div className="max-w-xl mx-auto py-16">
+        <Card className="border-2 border-amber-500/40 shadow-lg">
+          <CardHeader className="text-center space-y-2">
+            <div className="mx-auto h-12 w-12 rounded-2xl bg-amber-500/15 text-amber-600 flex items-center justify-center">
+              <Lock className="h-6 w-6" />
+            </div>
+            <Badge className="mx-auto bg-amber-600 text-white text-[10px] uppercase font-black">
+              Restricted Metered Service
+            </Badge>
+            <CardTitle className="text-xl font-black">
+              Partner &amp; Group Mailer Access Restricted
+            </CardTitle>
+            <CardDescription className="text-xs leading-relaxed">
+              Because Brevo email dispatches incur metered per-email costs, access to the Partner &amp; Group Mailer is restricted to the Platform Owner and explicitly authorised staff members.
+            </CardDescription>
+          </CardHeader>
+          <CardFooter className="justify-center pb-6">
+            <Button asChild variant="outline" className="font-bold text-xs gap-1.5">
+              <Link href="/admin/dashboard">
+                <ArrowLeft className="h-4 w-4" />
+                Return to Admin Dashboard
+              </Link>
+            </Button>
+          </CardFooter>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-8 pb-16">
