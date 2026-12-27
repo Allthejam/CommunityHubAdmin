@@ -326,6 +326,31 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    match /audioTours/{tourId} {
+      allow read: if true;
+      allow write: if isAdmin();
+
+      match /chunks/{chunkId} {
+        allow read: if true;
+        allow write: if isAdmin();
+      }
+    }
+
+    match /platform_media_hub/{mediaId} {
+      allow read: if true;
+      allow write: if isAdmin();
+
+      match /chunks/{chunkId} {
+        allow read: if true;
+        allow write: if isAdmin();
+      }
+    }
+
+    match /platform_media_config/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
     match /partner_dispatches/{dispatchId} {
       allow read: if isSignedIn();
       allow write: if isSignedIn() && (

@@ -1,1016 +1,2330 @@
 'use client';
 
 import * as React from 'react';
-import { 
-  Play, 
-  Pause, 
-  RotateCcw, 
-  Maximize2, 
-  Minimize2, 
-  Volume2, 
-  VolumeX, 
-  Mic, 
-  Sparkles, 
-  Video, 
-  Smartphone, 
-  Monitor, 
-  Upload, 
-  Copy, 
-  Check, 
-  Music, 
-  FileText, 
-  Radio, 
-  Loader2, 
-  ShieldAlert, 
-  Sun, 
-  Truck, 
-  MapPin, 
-  Bell, 
-  ShoppingBag, 
-  Calendar, 
-  Clock, 
-  ArrowRight,
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import QRCode from 'qrcode';
+import {
+  Video,
+  Youtube,
+  RefreshCw,
+  Plus,
+  Share2,
+  Copy,
+  Check,
+  ExternalLink,
+  Globe,
+  Crown,
+  Sparkles,
+  Headphones,
+  FileText,
+  Image as ImageIcon,
+  Smartphone,
+  Monitor,
+  Trash2,
+  Edit3,
+  QrCode,
   Download,
-  AlertTriangle,
-  Users,
-  CheckCircle2,
-  Subtitles
+  Mail,
+  Search,
+  X,
+  Loader2,
+  Star,
+  Clock,
+  BookOpen,
+  Upload,
+  Megaphone,
+  Play,
+  Link2,
 } from 'lucide-react';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  orderBy,
+  query,
+  setDoc,
+} from 'firebase/firestore';
+import {
+  useFirestore,
+  useCollection,
+  useDoc,
+  useMemoFirebase,
+} from '@/firebase';
 import { Button } from '@/components/ui/button';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Slider } from '@/components/ui/slider';
+import { Switch } from '@/components/ui/switch';
+import { Progress } from '@/components/ui/progress';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { useToast } from '@/hooks/use-toast';
-import { useFirestore } from '@/firebase';
-import { collection, onSnapshot, query, orderBy } from 'firebase/firestore';
-import { generateAndSaveAudioAction } from '@/lib/actions/ttsActions';
+import {
+  fetchYouTubeVideoMetadataAction,
+  syncYouTubeChannelFeedAction,
+} from '@/lib/actions/youtubeSyncActions';
+import {
+  clearFirestoreMediaChunks,
+  resolvePlayableMediaUrl,
+  uploadClientMediaAsset,
+} from '@/lib/client-media-upload';
 import { cn } from '@/lib/utils';
 
-// Voice options aligned directly with Audio Hub
-const AUDIO_HUB_VOICES = [
-  { value: 'Kore', label: 'Kore (Female - Warm British & Clear)' },
-  { value: 'Algenib', label: 'Algenib (Male - Authoritative & Calm)' },
-  { value: 'Achernar', label: 'Achernar (Male - Deep & Trustworthy)' },
-  { value: 'Vindemiatrix', label: 'Vindemiatrix (Female - Friendly & Engaging)' },
-  { value: 'Leda', label: 'Leda (Female - Dynamic & Bright)' },
-  { value: 'Puck', label: 'Puck (Male - Modern & Energetic)' },
-];
+const PUBLIC_MAIN_APP_URL = (
+  process.env.NEXT_PUBLIC_MAIN_APP_URL || 'https://www.my-community-hub.co.uk'
+).replace(/\/+$/, '');
 
-type SceneConfig = {
-  id: number;
+export type MediaFormatType =
+  | 'youtube_video'
+  | 'youtube_short'
+  | 'audio_overview'
+  | 'comic'
+  | 'infographic'
+  | 'report';
+
+export type MediaTargetRole =
+  | 'all'
+  | 'leader'
+  | 'business'
+  | 'regional'
+  | 'enterprise'
+  | 'emergency'
+  | 'recruitment';
+
+export type PlatformMediaItem = {
+  id: string;
+  format: MediaFormatType;
   title: string;
-  badge: string;
-  start: number;
-  end: number;
-  voiceOver: string;
-  onScreenText: string;
-  subtitle: string;
   description: string;
+  targetRole: MediaTargetRole;
+  youtubeId?: string | null;
+  playlistId?: string | null;
+  watchUrl: string;
+  embedUrl?: string;
+  thumbnailUrl?: string;
+  assetUrl?: string; // High-res comic, infographic, PDF report, or audio stream URL
+  publishedAt?: string;
+  showOnShowcase: boolean;
+  shareWithLeaders: boolean;
+  isFeaturedHero?: boolean;
+  sourceOrigin?: 'channel_sync' | 'manual' | 'audio_hub';
+  updatedAt: number;
 };
 
-// 90s Landscape Explainer Scenes (16:9)
-const SCENES_16X9: SceneConfig[] = [
-  {
-    id: 1,
-    title: "The Hook",
-    badge: "0:00 – 0:12",
-    start: 0,
-    end: 12,
-    voiceOver: "Trying to keep up with your town shouldn't mean scrolling through five noisy social media groups—only to miss a road closure, a school alert, or a local event.",
-    onScreenText: "Tired of noisy feeds & missed local updates?",
-    subtitle: "Tired of noisy feeds & missed local updates? One trusted place for your town.",
-    description: "Cluttered notification chaos fading into clean Community Hub dashboard."
+type YouTubeChannelConfig = {
+  channelInput?: string;
+  channelId?: string;
+  channelTitle?: string;
+  channelUrl?: string;
+  subscribeUrl?: string;
+  lastSyncedAt?: number;
+  syncedCount?: number;
+};
+
+type SocialNetworkStyle =
+  | 'linkedin'
+  | 'facebook'
+  | 'whatsapp'
+  | 'x'
+  | 'instagram';
+
+const FORMAT_META: Record<
+  MediaFormatType,
+  { label: string; shortLabel: string; badgeClass: string; icon: React.ElementType }
+> = {
+  youtube_video: {
+    label: 'YouTube Video (16:9)',
+    shortLabel: 'YouTube 16:9',
+    badgeClass: 'bg-red-500/15 text-red-700 dark:text-red-300 border-red-500/30',
+    icon: Monitor,
   },
-  {
-    id: 2,
-    title: "8:00 AM Daily Briefing",
-    badge: "0:12 – 0:28",
-    start: 12,
-    end: 28,
-    voiceOver: "Meet Community Hub—your town's digital front door. Every morning at 8:00 AM, your Daily Briefing brings everything that matters into one clean bulletin: today's weather, roadworks within 30 miles, school closures, upcoming holidays, and quick notices from your community leaders.",
-    onScreenText: "8:00 AM Daily Morning Briefing • Weather • 30-Mile Roadworks • School Alerts",
-    subtitle: "8:00 AM Daily Morning Briefing • Local Weather, 30-Mile Roadworks & Council Notices.",
-    description: "Morning Briefing popup showing weather, travel, school alerts, and holiday countdowns."
+  youtube_short: {
+    label: 'YouTube Short / Reel (9:16)',
+    shortLabel: 'Short 9:16',
+    badgeClass: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30',
+    icon: Smartphone,
   },
-  {
-    id: 3,
-    title: "Interactive Map & Locate Me",
-    badge: "0:28 – 0:42",
-    start: 28,
-    end: 42,
-    voiceOver: "Whether you're at home or travelling nearby, our interactive boundary map lets you tap 'Locate Me' with live mobile GPS or search any postcode—automatically welcoming you into mapped local hubs.",
-    onScreenText: "Live GPS 'Locate Me' • Geofenced Boundaries • High Street Pins",
-    subtitle: "Live GPS 'Locate Me' • Geofenced Community Boundaries & Town Centre Pins.",
-    description: "Leaflet boundary map with animated GeoJSON polygon draw and GPS pulse."
+  audio_overview: {
+    label: 'Audio Overview / Podcast',
+    shortLabel: 'Audio Overview',
+    badgeClass:
+      'bg-purple-500/15 text-purple-700 dark:text-purple-300 border-purple-500/30',
+    icon: Headphones,
   },
-  {
-    id: 4,
-    title: "Virtual High Street",
-    badge: "0:42 – 0:58",
-    start: 42,
-    end: 58,
-    voiceOver: "Beyond daily essentials, explore your Virtual High Street to shop independent local stores with community courier delivery, discover What's On guides and events, find local jobs, or use neighbour-to-neighbour Buy, Swap & Sell boards—without the spam.",
-    onScreenText: "Virtual High Street • Doorstep Courier • Local Jobs • Events",
-    subtitle: "Shop Local Stores with Doorstep Delivery • What's On & Buy, Swap & Sell.",
-    description: "Showcasing independent shopfronts, events calendar, and jobs board."
+  comic: {
+    label: 'Visual Comic / Storyboard',
+    shortLabel: 'Comic Strip',
+    badgeClass:
+      'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/30',
+    icon: Sparkles,
   },
-  {
-    id: 5,
-    title: "Civic Voice & Resilience",
-    badge: "0:58 – 1:16",
-    start: 58,
-    end: 76,
-    voiceOver: "Have your say in local polls and petitions, stay informed with verified council and National Park regional broadcasts, and rely on a built-in Emergency & Civil Resilience Engine when severe weather, floods, or power outages strike—backed by local volunteers and 40%+ revenue share reinvested into your community.",
-    onScreenText: "Polls & Petitions • Regional Broadcasts • Civil Resilience (CEAP) • 40%+ Split",
-    subtitle: "Community Polls • Verified Emergency Warnings • Volunteer Asset Roster.",
-    description: "CEAP threat matrix, situation board, and leader sustainable revenue share."
+  infographic: {
+    label: 'Infographic / Visual Guide',
+    shortLabel: 'Infographic',
+    badgeClass:
+      'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/30',
+    icon: ImageIcon,
   },
+  report: {
+    label: 'Deep-Dive Briefing / PDF Report',
+    shortLabel: 'Briefing Report',
+    badgeClass: 'bg-sky-500/15 text-sky-800 dark:text-sky-300 border-sky-500/30',
+    icon: BookOpen,
+  },
+};
+
+const ROLE_META: Record<
+  MediaTargetRole,
   {
-    id: 6,
-    title: "Call to Action",
-    badge: "1:16 – 1:30",
-    start: 76,
-    end: 90,
-    voiceOver: "Everything your town needs, in one trusted place. Join your local hub—or step up as a Community Leader—today at my-community-hub.co.uk.",
-    onScreenText: "Community Hub — Your Town, Connected.\nmy-community-hub.co.uk",
-    subtitle: "Community Hub — Your Town, Connected. Visit my-community-hub.co.uk today.",
-    description: "Polished brand end-card with domain and app badges."
+    label: string;
+    signupPath: string;
+    valueHook: string;
+    partnerGroups: string[];
+    hashtags: string;
   }
-];
+> = {
+  all: {
+    label: 'All UK Residents & Towns',
+    signupPath: '/signup/account-type',
+    valueHook:
+      '100% Free to Register • 0% Personal Data Harvesting • 8:00 AM Daily Town Briefings, Live GPS Community Map, Virtual High Street & Emergency Resilience.',
+    partnerGroups: ['leaders', 'businesses'],
+    hashtags:
+      '#MyCommunityHub #UKCommunities #DigitalTownSquare #ShopLocalUK #ZeroDataHarvesting',
+  },
+  leader: {
+    label: 'Community Leaders (70% Revenue Share)',
+    signupPath: '/signup/leader',
+    valueHook:
+      'Step up as a Community Leader for free and earn an uncapped 70% local revenue share (e.g. 20 shops = £280/mo, 40 shops + 20 storefronts = £700/mo) reinvested into local leadership.',
+    partnerGroups: ['leaders'],
+    hashtags:
+      '#CommunityLeadership #TownCouncils #UKVillages #CivicLeadership #MyCommunityHub',
+  },
+  business: {
+    label: 'Local Businesses & Virtual High Street',
+    signupPath: '/signup/business',
+    valueHook:
+      '0% Order Commission • £20/mo Directory Listing + £10/mo Virtual High Street Storefront with Community Courier delivery & free Business Account registration.',
+    partnerGroups: ['businesses'],
+    hashtags:
+      '#ShopLocalUK #IndependentHighStreet #UKSmallBusiness #ZeroCommission #VirtualHighStreet',
+  },
+  regional: {
+    label: 'Councils, National Parks & Regional Networks',
+    signupPath: '/signup/regional',
+    valueHook:
+      'Verified multi-community regional broadcasts, tourist trail mapping, and ISO-aligned Civil Resilience (CEAP) across entire counties and National Parks.',
+    partnerGroups: ['regional', 'leaders'],
+    hashtags:
+      '#LocalGovernmentUK #TownCouncil #NationalParksUK #CivicResilience #GovTechUK',
+  },
+  enterprise: {
+    label: 'Enterprise Partners & Multi-Group',
+    signupPath: '/signup/enterprise',
+    valueHook:
+      'Connect multi-branch organisations directly with local towns while returning 70% of subscription value back to local community hubs.',
+    partnerGroups: ['enterprises'],
+    hashtags:
+      '#CommunityImpact #SocialValueUK #EnterprisePartnership #LocalEconomy #MyCommunityHub',
+  },
+  emergency: {
+    label: 'Civil & Emergency Resilience (CEAP)',
+    signupPath: '/showcase',
+    valueHook:
+      'Built-in Flood, Storm, Wildfire, Power Outage & Water Shortage response protocols, live refuge maps, and volunteer 4x4/radio asset rosters.',
+    partnerGroups: ['leaders', 'regional'],
+    hashtags:
+      '#CommunityResilience #EmergencyPreparedness #UKWeatherAlerts #CivilResilience #MyCommunityHub',
+  },
+  recruitment: {
+    label: 'Careers & Prospective Staff',
+    signupPath: '/showcase',
+    valueHook:
+      'Explore how our secure multi-department platform and operations team support communities across the United Kingdom.',
+    partnerGroups: ['staff'],
+    hashtags: '#CivicTechCareers #UKTechJobs #PurposeDrivenWork #MyCommunityHub',
+  },
+};
 
-// 30s Vertical Social Reel Scenes (9:16)
-const SCENES_9X16: SceneConfig[] = [
-  {
-    id: 1,
-    title: "Hook",
-    badge: "0:00 – 0:06",
-    start: 0,
-    end: 6,
-    voiceOver: "One app for everything happening in your town—without the noisy social media feeds.",
-    onScreenText: "Your Town. One Trusted Hub.",
-    subtitle: "Your Town. One Trusted Hub — No Noise, No Spam.",
-    description: "Fast hook contrasting social media chaos with clean Community Hub UI."
-  },
-  {
-    id: 2,
-    title: "Morning Briefing + GPS Map",
-    badge: "0:06 – 0:15",
-    start: 6,
-    end: 15,
-    voiceOver: "Get your 8:00 AM Daily Briefing with weather, 30-mile roadworks, and school alerts, plus a live GPS community map.",
-    onScreenText: "8 AM Daily Briefing • Live GPS Map",
-    subtitle: "8 AM Daily Briefing • Weather, 30-Mile Roadworks & Live GPS Map.",
-    description: "Morning Briefing and geofenced boundaries."
-  },
-  {
-    id: 3,
-    title: "High Street & Resilience",
-    badge: "0:15 – 0:23",
-    start: 15,
-    end: 23,
-    voiceOver: "Shop your Virtual High Street, vote in local polls, and stay protected with real-time civil emergency alerts.",
-    onScreenText: "Local Shops • Polls • Emergency Alerts",
-    subtitle: "Shop Local Stores • Have Your Say • Verified Emergency Alerts.",
-    description: "Storefronts and emergency resilience engine."
-  },
-  {
-    id: 4,
-    title: "Call to Action",
-    badge: "0:23 – 0:30",
-    start: 23,
-    end: 30,
-    voiceOver: "Join your community today at my-community-hub.co.uk.",
-    onScreenText: "Join Your Town Today\nmy-community-hub.co.uk",
-    subtitle: "Join your community today at my-community-hub.co.uk.",
-    description: "Final call to action."
+function parseTimestampToSeconds(input: string): number {
+  const clean = (input || '').trim();
+  if (!clean) return 0;
+  if (/^\d+$/.test(clean)) return parseInt(clean, 10);
+  const parts = clean.split(':').map((n) => parseInt(n, 10));
+  if (parts.some((n) => Number.isNaN(n))) return 0;
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  return 0;
+}
+
+function appendYouTubeTimestamp(url: string, seconds: number): string {
+  if (!seconds || seconds <= 0 || !url) return url;
+  if (!url.includes('youtube.com') && !url.includes('youtu.be')) return url;
+  const sep = url.includes('?') ? '&' : '?';
+  return `${url}${sep}t=${seconds}s`;
+}
+
+function buildSocialPostText(params: {
+  item: PlatformMediaItem;
+  network: SocialNetworkStyle;
+  shareUrl: string;
+  subscribeUrl?: string;
+}): string {
+  const { item, network, shareUrl, subscribeUrl } = params;
+  const roleCfg = ROLE_META[item.targetRole] || ROLE_META.all;
+  const signupUrl = `${PUBLIC_MAIN_APP_URL}${roleCfg.signupPath}`;
+  const summarySnippet = (item.description || '').trim().slice(0, 280);
+  const mediaNoun =
+    item.format === 'youtube_short'
+      ? 'quick YouTube Short'
+      : item.format === 'audio_overview'
+      ? 'deep-dive Audio Overview'
+      : item.format === 'comic'
+      ? 'visual comic explainer'
+      : item.format === 'infographic'
+      ? 'visual infographic guide'
+      : item.format === 'report'
+      ? 'full briefing report'
+      : 'new YouTube video';
+
+  if (network === 'linkedin') {
+    return `🎬 ${item.title}\n\n${
+      summarySnippet
+        ? `${summarySnippet}${item.description.length > 280 ? '...' : ''}\n\n`
+        : ''
+    }Why communities, independent shops, and councils across the UK are moving to My Community Hub:\n• ${
+      roleCfg.valueHook
+    }\n\n▶️ Watch / View the ${mediaNoun}:\n${shareUrl}${
+      subscribeUrl ? `\n📺 Subscribe on YouTube: ${subscribeUrl}` : ''
+    }\n\n✅ Register your free account at My Community Hub:\n${signupUrl}\n\n${
+      roleCfg.hashtags
+    }`;
   }
-];
 
-export default function MarketingVideoStudioPage() {
-  const { toast } = useToast();
-  const db = useFirestore();
+  if (network === 'facebook') {
+    return `📢 ${item.title}\n\nHave a look at our ${mediaNoun} showing how My Community Hub brings your whole town together in one trusted, spam-free place!${
+      summarySnippet ? `\n\n${summarySnippet}` : ''
+    }\n\n✨ ${roleCfg.valueHook}\n\n▶️ Watch / View here:\n${shareUrl}\n\n👉 Join or claim your role 100% FREE today:\n${signupUrl}\n\n${
+      roleCfg.hashtags
+    }`;
+  }
 
-  // Mode: 16:9 (90s) vs 9:16 (30s)
-  const [aspectMode, setAspectMode] = React.useState<'16x9' | '9x16'>('16x9');
-  const activeScenes = aspectMode === '16x9' ? SCENES_16X9 : SCENES_9X16;
-  const totalDuration = aspectMode === '16x9' ? 90 : 30;
+  if (network === 'whatsapp') {
+    return `*${item.title}*\n\nThought you’d find this really useful — a ${mediaNoun} on *My Community Hub* (${roleCfg.label}):\n▶️ ${shareUrl}\n\n100% free to register with zero data harvesting:\n👉 ${signupUrl}`;
+  }
 
-  // Playback state
-  const [isPlaying, setIsPlaying] = React.useState(false);
-  const [currentTime, setCurrentTime] = React.useState(0);
-  const [playbackSpeed, setPlaybackSpeed] = React.useState(1.0);
-  const [volume, setVolume] = React.useState(1.0);
-  const [isMuted, setIsMuted] = React.useState(false);
-  const [showSubtitles, setShowSubtitles] = React.useState(true);
-  const [isCleanRecordMode, setIsCleanRecordMode] = React.useState(false);
+  if (network === 'x') {
+    return `🎬 ${item.title}\n\n100% Free Registration • 0% Data Harvesting • 70% Local Community Revenue Share.\n\n▶️ Watch: ${shareUrl}\n✅ Join free: ${signupUrl}\n\n#MyCommunityHub #UKCommunities`;
+  }
 
-  // Audio Hub voice & generation state
-  const [selectedVoice, setSelectedVoice] = React.useState('Kore');
-  const [isGeneratingVoice, setIsGeneratingVoice] = React.useState(false);
-  const [audioUrl, setAudioUrl] = React.useState<string | null>(null);
-  const [availableAudioTours, setAvailableAudioTours] = React.useState<{ id: string; title: string; audioUrl?: string }[]>([]);
-  const [selectedTourId, setSelectedTourId] = React.useState<string>('none');
+  // Instagram / TikTok Caption Pack
+  return `${item.title} 🇬🇧✨\n\n${
+    summarySnippet ||
+    'One trusted digital town square for UK communities — without noisy algorithms or data harvesting.'
+  }\n\n✅ ${roleCfg.valueHook}\n\n🔗 Register free at my-community-hub.co.uk (${
+    roleCfg.signupPath
+  }) or watch the full explainer on our YouTube channel!\n\n${roleCfg.hashtags}`;
+}
 
-  // Custom screenshots mapping (scene id -> data url)
-  const [customScreenshots, setCustomScreenshots] = React.useState<Record<number, string>>({});
-
-  // Audio element reference
-  const audioRef = React.useRef<HTMLAudioElement | null>(null);
-  const animationFrameRef = React.useRef<number | null>(null);
-
-  // Load existing audio tours from Audio Hub (Firestore)
-  React.useEffect(() => {
-    if (!db) return;
-    const q = query(collection(db, 'audioTours'), orderBy('updatedAt', 'desc'));
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const tours = snapshot.docs.map(doc => ({
-        id: doc.id,
-        title: doc.data().title || 'Untitled Tour',
-        audioUrl: doc.data().audioUrl
-      })).filter(t => !!t.audioUrl);
-      setAvailableAudioTours(tours);
-
-      // Auto-attach the first available audio tour if none is loaded yet
-      if (tours.length > 0) {
-        setSelectedTourId(prevId => {
-          if (prevId === 'none' || !prevId) {
-            const firstTour = tours[0];
-            setAudioUrl(prevUrl => prevUrl || firstTour.audioUrl || null);
-            return firstTour.id;
+async function compressVisualImageToDataUrl(
+  file: File,
+  maxDim = 1600,
+  quality = 0.84
+): Promise<string> {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const img = new window.Image();
+      img.onload = () => {
+        try {
+          let w = img.width;
+          let h = img.height;
+          if (w > maxDim || h > maxDim) {
+            if (w >= h) {
+              h = Math.round((h * maxDim) / w);
+              w = maxDim;
+            } else {
+              w = Math.round((w * maxDim) / h);
+              h = maxDim;
+            }
           }
-          return prevId;
-        });
-      }
-    }, (error) => {
-      console.warn('[Video Studio] Could not load audio tours from Firestore:', error);
-    });
-    return () => unsubscribe();
-  }, [db]);
-
-  // Current active scene computation
-  const currentScene = React.useMemo(() => {
-    return activeScenes.find(s => currentTime >= s.start && currentTime < s.end) || activeScenes[activeScenes.length - 1];
-  }, [activeScenes, currentTime]);
-
-  // Synchronize timeline with real audio if loaded
-  React.useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-
-    const handleTimeUpdate = () => {
-      if (audioUrl) {
-        setCurrentTime(audio.currentTime);
-      }
-    };
-
-    const handleEnded = () => {
-      setIsPlaying(false);
-      setCurrentTime(0);
-    };
-
-    audio.addEventListener('timeupdate', handleTimeUpdate);
-    audio.addEventListener('ended', handleEnded);
-
-    return () => {
-      audio.removeEventListener('timeupdate', handleTimeUpdate);
-      audio.removeEventListener('ended', handleEnded);
-    };
-  }, [audioUrl]);
-
-  // Playback animation timer
-  React.useEffect(() => {
-    if (!isPlaying) {
-      if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
-      return;
-    }
-
-    if (audioUrl && audioRef.current) {
-      audioRef.current.playbackRate = playbackSpeed;
-      audioRef.current.play().catch(e => console.warn('Audio play failed:', e));
-      return;
-    }
-
-    let lastStamp = performance.now();
-    const tick = (now: number) => {
-      const deltaSec = ((now - lastStamp) / 1000) * playbackSpeed;
-      lastStamp = now;
-      setCurrentTime(prev => {
-        const next = prev + deltaSec;
-        if (next >= totalDuration) {
-          setIsPlaying(false);
-          return 0;
-        }
-        return next;
-      });
-      animationFrameRef.current = requestAnimationFrame(tick);
-    };
-
-    animationFrameRef.current = requestAnimationFrame(tick);
-
-    return () => {
-      if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
-    };
-  }, [isPlaying, audioUrl, playbackSpeed, totalDuration]);
-
-  // Handle Play/Pause
-  const togglePlay = () => {
-    if (isPlaying) {
-      setIsPlaying(false);
-      if (audioRef.current) audioRef.current.pause();
-    } else {
-      if (currentTime >= totalDuration) setCurrentTime(0);
-      setIsPlaying(true);
-      if (audioRef.current && audioUrl) {
-        audioRef.current.currentTime = currentTime;
-        audioRef.current.play().catch(e => console.warn('Audio playback error:', e));
-      }
-    }
-  };
-
-  const handleReset = () => {
-    setIsPlaying(false);
-    setCurrentTime(0);
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current.currentTime = 0;
-    }
-  };
-
-  const handleSeek = (seconds: number) => {
-    setCurrentTime(seconds);
-    if (audioRef.current && audioUrl) {
-      audioRef.current.currentTime = seconds;
-    }
-  };
-
-  // Generate Voice-Over directly via Audio Hub ttsFlow
-  const handleGenerateVoiceover = async () => {
-    setIsGeneratingVoice(true);
-    const fullScript = activeScenes.map(s => s.voiceOver).join(' ');
-    const tourId = `video_studio_${aspectMode}_${Date.now()}`;
-
-    try {
-      toast({
-        title: "Generating Audio Hub Voice-Over...",
-        description: `Synthesizing ${aspectMode === '16x9' ? '90s' : '30s'} narration with "${selectedVoice}".`,
-      });
-
-      const res = await generateAndSaveAudioAction({
-        tourId,
-        text: fullScript,
-        voice: selectedVoice
-      });
-
-      if (res.success && res.url) {
-        setAudioUrl(res.url);
-        if (audioRef.current) {
-          audioRef.current.src = res.url;
-          audioRef.current.load();
-        }
-        toast({
-          title: "Audio Generation Complete!",
-          description: `Voice-over successfully generated and synced to the studio with ${selectedVoice}.`,
-        });
-      } else {
-        throw new Error(res.error || "Failed to generate audio.");
-      }
-    } catch (err: any) {
-      console.error("[Video Studio] Audio generation error:", err);
-      toast({
-        title: "Voice-Over Generation Failed",
-        description: err.message || "Could not generate speech. Try picking an existing Audio Hub track.",
-        variant: "destructive"
-      });
-    } finally {
-      setIsGeneratingVoice(false);
-    }
-  };
-
-  // Handle manual audio file upload (MP3/WAV)
-  const handleAudioUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      const url = URL.createObjectURL(file);
-      setAudioUrl(url);
-      if (audioRef.current) audioRef.current.src = url;
-      toast({
-        title: "Custom Audio Loaded",
-        description: `Attached ${file.name} to the Video Studio timeline.`,
-      });
-    }
-  };
-
-  // Handle Screenshot Upload for a specific scene
-  const handleScreenshotUpload = (sceneId: number, e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        if (event.target?.result) {
-          setCustomScreenshots(prev => ({
-            ...prev,
-            [sceneId]: event.target!.result as string
-          }));
-          toast({
-            title: `Scene ${sceneId} Screenshot Updated`,
-            description: "Custom screenshot loaded into device mockup.",
-          });
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve((e.target?.result as string) || '');
+            return;
+          }
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(canvas.toDataURL('image/jpeg', quality));
+        } catch {
+          resolve((e.target?.result as string) || '');
         }
       };
-      reader.readAsDataURL(file);
+      img.onerror = () => resolve((e.target?.result as string) || '');
+      img.src = e.target?.result as string;
+    };
+    reader.onerror = () => resolve('');
+    reader.readAsDataURL(file);
+  });
+}
+
+export default function YouTubeAndMediaSyndicationHubPage() {
+  const router = useRouter();
+  const db = useFirestore();
+  const { toast } = useToast();
+
+  // Firestore real-time subscriptions
+  const channelConfigRef = useMemoFirebase(
+    () => (db ? doc(db, 'platform_media_config', 'youtube') : null),
+    [db]
+  );
+  const { data: channelConfig } = useDoc<YouTubeChannelConfig>(channelConfigRef);
+
+  const mediaQuery = useMemoFirebase(
+    () =>
+      db
+        ? query(collection(db, 'platform_media_hub'), orderBy('updatedAt', 'desc'))
+        : null,
+    [db]
+  );
+  const { data: mediaDocs, isLoading: mediaLoading } =
+    useCollection<PlatformMediaItem>(mediaQuery);
+
+  const audioToursQuery = useMemoFirebase(
+    () =>
+      db
+        ? query(collection(db, 'audioTours'), orderBy('updatedAt', 'desc'))
+        : null,
+    [db]
+  );
+  const { data: audioToursDocs } = useCollection<any>(audioToursQuery);
+
+  // Merge platform_media_hub items + ready audioTours (as selectable Audio Overviews!)
+  const allMediaItems = React.useMemo<PlatformMediaItem[]>(() => {
+    const base = [...(mediaDocs || [])];
+    const existingIds = new Set(base.map((m) => m.id));
+
+    for (const t of audioToursDocs || []) {
+      if (!t?.audioUrl) continue;
+      const syntheticId = `audio_${t.id}`;
+      if (existingIds.has(syntheticId)) continue;
+      base.push({
+        id: syntheticId,
+        format: 'audio_overview',
+        title: t.title || 'Community Hub Audio Overview',
+        description: t.text || '',
+        targetRole: (t.targetRole as MediaTargetRole) || 'all',
+        watchUrl: `${PUBLIC_MAIN_APP_URL}/listen/${t.id}`,
+        assetUrl: t.audioUrl,
+        showOnShowcase: Boolean(t.showOnShowcase),
+        shareWithLeaders: Boolean(t.shareWithLeaders),
+        sourceOrigin: 'audio_hub',
+        updatedAt: typeof t.updatedAt === 'number' ? t.updatedAt : 0,
+      });
+    }
+
+    return base.sort((a, b) => {
+      if (a.isFeaturedHero && !b.isFeaturedHero) return -1;
+      if (!a.isFeaturedHero && b.isFeaturedHero) return 1;
+      return (b.updatedAt || 0) - (a.updatedAt || 0);
+    });
+  }, [mediaDocs, audioToursDocs]);
+
+  // Channel Sync Bar state
+  const [channelInput, setChannelInput] = React.useState('');
+  const [isSyncingChannel, setIsSyncingChannel] = React.useState(false);
+
+  React.useEffect(() => {
+    if (channelConfig?.channelUrl || channelConfig?.channelInput) {
+      setChannelInput((prev) =>
+        prev || channelConfig.channelUrl || channelConfig.channelInput || ''
+      );
+    }
+  }, [channelConfig]);
+
+  // Quick YouTube Link Paste Bar state
+  const [quickYoutubeUrl, setQuickYoutubeUrl] = React.useState('');
+  const [quickTargetRole, setQuickTargetRole] =
+    React.useState<MediaTargetRole>('all');
+  const [isQuickImporting, setIsQuickImporting] = React.useState(false);
+
+  // Selected Theatre Preview Item & Social Post State
+  const [selectedId, setSelectedId] = React.useState<string | null>(null);
+  const [startAtTimestamp, setStartAtTimestamp] = React.useState('');
+  const [socialNetwork, setSocialNetwork] =
+    React.useState<SocialNetworkStyle>('linkedin');
+  const [customPostText, setCustomPostText] = React.useState('');
+  const [copiedKey, setCopiedKey] = React.useState<string | null>(null);
+
+  // Filters
+  const [formatFilter, setFormatFilter] = React.useState<'all' | MediaFormatType>(
+    'all'
+  );
+  const [roleFilter, setRoleFilter] = React.useState<'all_roles' | MediaTargetRole>(
+    'all_roles'
+  );
+  const [placementFilter, setPlacementFilter] = React.useState<
+    'any' | 'showcase' | 'leaders'
+  >('any');
+  const [searchText, setSearchText] = React.useState('');
+
+  // Add / Edit Multi-Format Media Dialog state
+  const [isAddModalOpen, setIsAddModalOpen] = React.useState(false);
+  const [editingItemId, setEditingItemId] = React.useState<string | null>(null);
+  const [draftFormat, setDraftFormat] =
+    React.useState<MediaFormatType>('youtube_video');
+  const [draftRole, setDraftRole] = React.useState<MediaTargetRole>('all');
+  const [draftUrl, setDraftUrl] = React.useState('');
+  const [draftTitle, setDraftTitle] = React.useState('');
+  const [draftDescription, setDraftDescription] = React.useState('');
+  const [draftThumbnailUrl, setDraftThumbnailUrl] = React.useState('');
+  const [draftFile, setDraftFile] = React.useState<File | null>(null);
+  const [draftShowShowcase, setDraftShowShowcase] = React.useState(true);
+  const [draftShareLeaders, setDraftShareLeaders] = React.useState(true);
+  const [draftFeaturedHero, setDraftFeaturedHero] = React.useState(false);
+  const [isSavingDraft, setIsSavingDraft] = React.useState(false);
+  const [draftUploadProgress, setDraftUploadProgress] = React.useState(0);
+  const modalFileRef = React.useRef<HTMLInputElement | null>(null);
+
+  // QR Code Modal state
+  const [qrModalOpen, setQrModalOpen] = React.useState(false);
+  const [qrDataUrl, setQrDataUrl] = React.useState<string>('');
+  const [qrTargetUrl, setQrTargetUrl] = React.useState<string>('');
+  const [qrTargetTitle, setQrTargetTitle] = React.useState<string>('');
+
+  // Auto-select first available item into Theatre Preview Stage
+  React.useEffect(() => {
+    if (allMediaItems.length === 0) {
+      setSelectedId(null);
+      return;
+    }
+    if (!selectedId || !allMediaItems.some((m) => m.id === selectedId)) {
+      setSelectedId(allMediaItems[0].id);
+    }
+  }, [allMediaItems, selectedId]);
+
+  const activeItem = React.useMemo(
+    () => allMediaItems.find((m) => m.id === selectedId) || null,
+    [allMediaItems, selectedId]
+  );
+
+  const activeShareUrl = React.useMemo(() => {
+    if (!activeItem) return PUBLIC_MAIN_APP_URL;
+    const secs = parseTimestampToSeconds(startAtTimestamp);
+    return appendYouTubeTimestamp(activeItem.watchUrl, secs);
+  }, [activeItem, startAtTimestamp]);
+
+  // Regenerate tailored social post text whenever active item, network tab, or timestamp changes
+  React.useEffect(() => {
+    if (!activeItem) {
+      setCustomPostText('');
+      return;
+    }
+    setCustomPostText(
+      buildSocialPostText({
+        item: activeItem,
+        network: socialNetwork,
+        shareUrl: activeShareUrl,
+        subscribeUrl: channelConfig?.subscribeUrl,
+      })
+    );
+  }, [activeItem, socialNetwork, activeShareUrl, channelConfig?.subscribeUrl]);
+
+  const handleCopy = async (key: string, text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey(null), 2200);
+      toast({
+        title: `${label} Copied!`,
+        description: 'Ready to paste directly into your post or message.',
+      });
+    } catch {
+      toast({ title: 'Copy Failed', variant: 'destructive' });
     }
   };
 
-  // Format time (MM:SS)
-  const formatTime = (secs: number) => {
-    const m = Math.floor(secs / 60);
-    const s = Math.floor(secs % 60);
-    return `${m}:${s < 10 ? '0' : ''}${s}`;
+  // #1 Sync Entire YouTube Channel RSS Feed (£0 API Cost!)
+  const handleSyncYouTubeChannel = async () => {
+    if (!db) return;
+    if (!channelInput.trim()) {
+      toast({
+        title: 'Enter Your YouTube Channel URL or @handle',
+        description:
+          'Paste e.g. https://www.youtube.com/@MyCommunityHub or your UC... Channel ID.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    setIsSyncingChannel(true);
+    try {
+      const res = await syncYouTubeChannelFeedAction(channelInput.trim());
+      if (!res.success || !res.videos) {
+        throw new Error(res.error || 'Could not sync YouTube channel feed.');
+      }
+
+      const existingMap = new Map(
+        (mediaDocs || []).map((m) => [m.id, m])
+      );
+
+      for (const vid of res.videos) {
+        const docId = `yt_${vid.youtubeId}`;
+        const prev = existingMap.get(docId);
+        await setDoc(
+          doc(db, 'platform_media_hub', docId),
+          {
+            format:
+              prev?.format ||
+              (vid.isShort ? 'youtube_short' : 'youtube_video'),
+            title: prev?.title || vid.title,
+            description: prev?.description || vid.description || '',
+            targetRole: prev?.targetRole || 'all',
+            youtubeId: vid.youtubeId,
+            watchUrl: vid.watchUrl,
+            embedUrl: vid.embedUrl,
+            thumbnailUrl: vid.thumbnailUrl,
+            publishedAt: vid.publishedAt,
+            showOnShowcase:
+              prev?.showOnShowcase !== undefined ? prev.showOnShowcase : true,
+            shareWithLeaders:
+              prev?.shareWithLeaders !== undefined
+                ? prev.shareWithLeaders
+                : true,
+            isFeaturedHero: Boolean(prev?.isFeaturedHero),
+            sourceOrigin: 'channel_sync',
+            updatedAt: prev?.updatedAt || Date.parse(vid.publishedAt) || Date.now(),
+          },
+          { merge: true }
+        );
+      }
+
+      await setDoc(
+        doc(db, 'platform_media_config', 'youtube'),
+        {
+          channelInput: channelInput.trim(),
+          channelId: res.channelId,
+          channelTitle: res.channelTitle,
+          channelUrl: res.channelUrl,
+          subscribeUrl: res.subscribeUrl,
+          lastSyncedAt: Date.now(),
+          syncedCount: res.videos.length,
+        },
+        { merge: true }
+      );
+
+      toast({
+        title: `Synced ${res.videos.length} Video(s) from ${res.channelTitle}!`,
+        description:
+          'All latest uploads from your YouTube channel feed are now ready to preview and share at £0 API cost.',
+      });
+    } catch (err: any) {
+      toast({
+        title: 'Channel Sync Notice',
+        description: err?.message || 'Could not fetch channel RSS feed.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsSyncingChannel(false);
+    }
   };
 
-  return (
-    <div className={cn("space-y-6 max-w-7xl mx-auto transition-all duration-300", isCleanRecordMode && "p-0 max-w-none")}>
-      
-      {/* Hidden Audio Element */}
-      <audio 
-        ref={audioRef} 
-        src={audioUrl || undefined} 
-        preload="auto" 
-        muted={isMuted} 
-        onVolumeChange={() => {
-          if (audioRef.current) setVolume(audioRef.current.volume);
-        }}
-      />
+  // Quick 1-Bar YouTube Video / Short / Playlist Importer
+  const handleQuickImportYouTube = async () => {
+    if (!db || !quickYoutubeUrl.trim()) return;
+    setIsQuickImporting(true);
+    try {
+      const meta = await fetchYouTubeVideoMetadataAction(quickYoutubeUrl.trim());
+      if (!meta.success || !meta.data) {
+        throw new Error(meta.error || 'Invalid YouTube link.');
+      }
 
-      {/* Hero Header Banner (Styled to match Community Hub Admin theme) */}
-      {!isCleanRecordMode && (
-        <div className="p-6 sm:p-7 rounded-2xl bg-gradient-to-r from-blue-600/10 via-purple-600/10 to-indigo-600/15 border-2 border-blue-500/25 flex flex-col md:flex-row md:items-center justify-between gap-6 shadow-sm relative overflow-hidden">
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-2 text-blue-600 dark:text-blue-400 font-black text-xs uppercase tracking-widest">
-              <Video className="h-4 w-4 text-purple-600 dark:text-purple-400" />
-              Marketing & Visual Communications
+      const d = meta.data;
+      const docId = d.youtubeId
+        ? `yt_${d.youtubeId}`
+        : `ytpl_${d.playlistId || Date.now()}`;
+
+      await setDoc(
+        doc(db, 'platform_media_hub', docId),
+        {
+          format: d.isShort ? 'youtube_short' : 'youtube_video',
+          title: d.title,
+          description: `Official My Community Hub ${
+            d.isShort ? 'YouTube Short' : 'video walkthrough'
+          } tailored for ${ROLE_META[quickTargetRole].label}.`,
+          targetRole: quickTargetRole,
+          youtubeId: d.youtubeId,
+          playlistId: d.playlistId,
+          watchUrl: d.watchUrl,
+          embedUrl: d.embedUrl,
+          thumbnailUrl: d.thumbnailUrl,
+          publishedAt: new Date().toISOString(),
+          showOnShowcase: true,
+          shareWithLeaders: true,
+          sourceOrigin: 'manual',
+          updatedAt: Date.now(),
+        },
+        { merge: true }
+      );
+
+      setQuickYoutubeUrl('');
+      setSelectedId(docId);
+      toast({
+        title: 'YouTube Video Added to Vault!',
+        description: `"${d.title}" is loaded in the Theatre Preview and ready to share.`,
+      });
+    } catch (err: any) {
+      toast({
+        title: 'Could Not Import YouTube Link',
+        description: err?.message || 'Please check the YouTube URL.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsQuickImporting(false);
+    }
+  };
+
+  // Open Add / Edit Modal
+  const openCreateMediaModal = (presetFormat: MediaFormatType = 'comic') => {
+    setEditingItemId(null);
+    setDraftFormat(presetFormat);
+    setDraftRole('all');
+    setDraftUrl('');
+    setDraftTitle('');
+    setDraftDescription('');
+    setDraftThumbnailUrl('');
+    setDraftFile(null);
+    setDraftShowShowcase(true);
+    setDraftShareLeaders(true);
+    setDraftFeaturedHero(false);
+    setIsAddModalOpen(true);
+  };
+
+  const openEditMediaModal = (item: PlatformMediaItem) => {
+    if (item.sourceOrigin === 'audio_hub') {
+      router.push('/admin/audio-hub');
+      return;
+    }
+    setEditingItemId(item.id);
+    setDraftFormat(item.format);
+    setDraftRole(item.targetRole || 'all');
+    setDraftUrl(item.watchUrl || '');
+    setDraftTitle(item.title || '');
+    setDraftDescription(item.description || '');
+    setDraftThumbnailUrl(item.thumbnailUrl || '');
+    setDraftFile(null);
+    setDraftShowShowcase(Boolean(item.showOnShowcase));
+    setDraftShareLeaders(Boolean(item.shareWithLeaders));
+    setDraftFeaturedHero(Boolean(item.isFeaturedHero));
+    setIsAddModalOpen(true);
+  };
+
+  // Auto-fill YouTube title/thumb inside Modal if user pastes a YouTube URL
+  const handleAutoFetchDraftYoutube = async () => {
+    if (!draftUrl.trim()) return;
+    const res = await fetchYouTubeVideoMetadataAction(draftUrl.trim());
+    if (res.success && res.data) {
+      if (!draftTitle.trim()) setDraftTitle(res.data.title);
+      setDraftThumbnailUrl(res.data.thumbnailUrl);
+      if (res.data.isShort) setDraftFormat('youtube_short');
+      toast({ title: 'Fetched YouTube Title & HD Thumbnail!' });
+    }
+  };
+
+  // Save Multi-Format Media Item (YouTube Video/Short, Comic, Infographic, Report, or Audio Link)
+  const handleSaveMediaModal = async () => {
+    if (!db) return;
+    if (!draftTitle.trim()) {
+      toast({
+        title: 'Title Required',
+        description: 'Give this media asset a descriptive title.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    const isYoutubeType =
+      draftFormat === 'youtube_video' || draftFormat === 'youtube_short';
+    if (isYoutubeType && !draftUrl.trim()) {
+      toast({
+        title: 'YouTube URL Required',
+        description: 'Paste the YouTube watch, Short, or playlist link.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    if (!isYoutubeType && !draftFile && !draftUrl.trim() && !editingItemId) {
+      toast({
+        title: 'Upload File or Paste Link',
+        description:
+          'Upload your Comic, Infographic, or PDF Report from your PC, or paste an external link.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    setIsSavingDraft(true);
+    setDraftUploadProgress(10);
+
+    try {
+      const docId = editingItemId || `media_${crypto.randomUUID()}`;
+      let youtubeId: string | null = null;
+      let playlistId: string | null = null;
+      let embedUrl = '';
+      let finalWatchUrl = draftUrl.trim();
+      let finalThumbnailUrl = draftThumbnailUrl.trim();
+      let finalAssetUrl = '';
+
+      if (draftUrl.includes('youtube.com') || draftUrl.includes('youtu.be')) {
+        const ytMeta = await fetchYouTubeVideoMetadataAction(draftUrl.trim());
+        if (ytMeta.success && ytMeta.data) {
+          youtubeId = ytMeta.data.youtubeId;
+          playlistId = ytMeta.data.playlistId;
+          embedUrl = ytMeta.data.embedUrl;
+          finalWatchUrl = ytMeta.data.watchUrl;
+          if (!finalThumbnailUrl) finalThumbnailUrl = ytMeta.data.thumbnailUrl;
+        }
+      }
+
+      if (draftFile) {
+        const isImageFile = draftFile.type.startsWith('image/');
+        if (
+          isImageFile &&
+          (draftFormat === 'comic' || draftFormat === 'infographic') &&
+          draftFile.size <= 4 * 1024 * 1024
+        ) {
+          setDraftUploadProgress(45);
+          const compressedDataUri = await compressVisualImageToDataUrl(
+            draftFile,
+            1800,
+            0.86
+          );
+          const uploaded = await uploadClientMediaAsset({
+            db,
+            collectionName: 'platform_media_hub',
+            docId,
+            dataUri: compressedDataUri,
+            fallbackMimeType: 'image/jpeg',
+            onProgress: (p) => setDraftUploadProgress(p),
+          });
+          finalAssetUrl = uploaded.publicUrl;
+          finalThumbnailUrl = uploaded.publicUrl;
+          if (!finalWatchUrl) finalWatchUrl = uploaded.publicUrl;
+        } else {
+          const uploaded = await uploadClientMediaAsset({
+            db,
+            collectionName: 'platform_media_hub',
+            docId,
+            file: draftFile,
+            fallbackMimeType: draftFile.type || 'application/pdf',
+            onProgress: (p) => setDraftUploadProgress(p),
+          });
+          finalAssetUrl = uploaded.publicUrl;
+          if (isImageFile && !finalThumbnailUrl) {
+            finalThumbnailUrl = uploaded.publicUrl;
+          }
+          if (!finalWatchUrl) finalWatchUrl = uploaded.publicUrl;
+        }
+      } else if (editingItemId) {
+        const prev = allMediaItems.find((m) => m.id === editingItemId);
+        finalAssetUrl = prev?.assetUrl || '';
+        if (!embedUrl && prev?.embedUrl) embedUrl = prev.embedUrl;
+        if (!youtubeId && prev?.youtubeId) youtubeId = prev.youtubeId;
+        if (!finalThumbnailUrl && prev?.thumbnailUrl)
+          finalThumbnailUrl = prev.thumbnailUrl;
+      }
+
+      await setDoc(
+        doc(db, 'platform_media_hub', docId),
+        {
+          format: draftFormat,
+          title: draftTitle.trim(),
+          description: draftDescription.trim(),
+          targetRole: draftRole,
+          youtubeId,
+          playlistId,
+          watchUrl: finalWatchUrl || finalAssetUrl,
+          embedUrl,
+          thumbnailUrl: finalThumbnailUrl,
+          assetUrl: finalAssetUrl || finalWatchUrl,
+          showOnShowcase: draftShowShowcase,
+          shareWithLeaders: draftShareLeaders,
+          isFeaturedHero: draftFeaturedHero,
+          sourceOrigin: 'manual',
+          updatedAt: Date.now(),
+        },
+        { merge: true }
+      );
+
+      setIsAddModalOpen(false);
+      setSelectedId(docId);
+      toast({
+        title: editingItemId ? 'Media Asset Updated!' : 'Added to Media Vault!',
+        description: `"${draftTitle.trim()}" is live in your syndication hub.`,
+      });
+    } catch (err: any) {
+      toast({
+        title: 'Save Failed',
+        description: err?.message || 'Could not save media item.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsSavingDraft(false);
+      setDraftUploadProgress(0);
+    }
+  };
+
+  // Toggle Showcase / Leader Kit / Hero flags on either platform_media_hub or audioTours
+  const handleToggleFlag = async (
+    item: PlatformMediaItem,
+    field: 'showOnShowcase' | 'shareWithLeaders' | 'isFeaturedHero',
+    checked: boolean
+  ) => {
+    if (!db) return;
+    try {
+      if (item.sourceOrigin === 'audio_hub' && item.id.startsWith('audio_')) {
+        const realAudioId = item.id.replace(/^audio_/, '');
+        await setDoc(
+          doc(db, 'audioTours', realAudioId),
+          { [field]: checked, updatedAt: Date.now() },
+          { merge: true }
+        );
+      } else {
+        await setDoc(
+          doc(db, 'platform_media_hub', item.id),
+          { [field]: checked, updatedAt: Date.now() },
+          { merge: true }
+        );
+      }
+      toast({
+        title: checked ? 'Enabled!' : 'Updated',
+        description:
+          field === 'showOnShowcase'
+            ? checked
+              ? `"${item.title}" is now live on the public /showcase page.`
+              : 'Removed from public /showcase.'
+            : field === 'shareWithLeaders'
+            ? checked
+              ? `"${item.title}" is now live in the Leader Back-Office Share Kit.`
+              : 'Removed from Leader Share Kit.'
+            : checked
+            ? 'Pinned as Featured Hero Media.'
+            : 'Unpinned Featured Hero.',
+      });
+    } catch (err: any) {
+      toast({
+        title: 'Update Error',
+        description: err?.message,
+        variant: 'destructive',
+      });
+    }
+  };
+
+  const handleDeleteItem = async (item: PlatformMediaItem) => {
+    if (!db) return;
+    if (item.sourceOrigin === 'audio_hub') {
+      toast({
+        title: 'Managed in Audio Hub',
+        description: 'Audio tracks can be replaced or deleted in Marketing → Audio Hub.',
+      });
+      return;
+    }
+    if (!window.confirm(`Delete "${item.title}" from your Media Vault?`)) return;
+    try {
+      await clearFirestoreMediaChunks(db, 'platform_media_hub', item.id);
+      await deleteDoc(doc(db, 'platform_media_hub', item.id));
+      toast({ title: 'Media Item Removed' });
+    } catch (err: any) {
+      toast({
+        title: 'Delete Failed',
+        description: err?.message,
+        variant: 'destructive',
+      });
+    }
+  };
+
+  // Generate Branded QR Code PNG for Any YouTube Video / Media Link
+  const handleOpenQrModal = async (url: string, title: string) => {
+    try {
+      const pngDataUrl = await QRCode.toDataURL(url, {
+        width: 640,
+        margin: 2,
+        color: {
+          dark: '#0f172a',
+          light: '#ffffff',
+        },
+      });
+      setQrDataUrl(pngDataUrl);
+      setQrTargetUrl(url);
+      setQrTargetTitle(title);
+      setQrModalOpen(true);
+    } catch {
+      toast({ title: 'Could not generate QR code', variant: 'destructive' });
+    }
+  };
+
+  // 1-Click Push to Partner & Group Mailer
+  const handleSendToPartnerMailer = (item: PlatformMediaItem) => {
+    const roleCfg = ROLE_META[item.targetRole] || ROLE_META.all;
+    const ctaText =
+      item.format === 'youtube_video' || item.format === 'youtube_short'
+        ? 'Watch on YouTube →'
+        : item.format === 'audio_overview'
+        ? 'Listen to Audio Overview →'
+        : item.format === 'report'
+        ? 'Read Full Briefing Report →'
+        : 'View Official Visual Guide →';
+
+    if (typeof window !== 'undefined') {
+      sessionStorage.setItem(
+        'partnerMailerMediaPrefill',
+        JSON.stringify({
+          badgeLabel: FORMAT_META[item.format].shortLabel,
+          subject: `🎬 New from My Community Hub: ${item.title}`,
+          body: `${
+            item.description
+              ? `${item.description}\n\n`
+              : `We've just published "${item.title}" to help showcase what makes My Community Hub unique across UK towns.\n\n`
+          }Highlights:\n• ${roleCfg.valueHook}\n\nClick below to watch/view — and feel free to share the link across your local community networks, LinkedIn, Facebook, and WhatsApp groups!`,
+          ctaLabel: ctaText,
+          ctaUrl: activeShareUrl,
+          heroImageUrl: item.thumbnailUrl || '',
+          groups: roleCfg.partnerGroups,
+        })
+      );
+    }
+    router.push('/admin/partner-mailer');
+  };
+
+  // Filtered Library Items
+  const filteredItems = React.useMemo(() => {
+    return allMediaItems.filter((item) => {
+      if (formatFilter !== 'all' && item.format !== formatFilter) return false;
+      if (roleFilter !== 'all_roles' && item.targetRole !== roleFilter)
+        return false;
+      if (placementFilter === 'showcase' && !item.showOnShowcase) return false;
+      if (placementFilter === 'leaders' && !item.shareWithLeaders) return false;
+      if (searchText.trim()) {
+        const q = searchText.toLowerCase();
+        if (
+          !item.title?.toLowerCase().includes(q) &&
+          !item.description?.toLowerCase().includes(q)
+        ) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [allMediaItems, formatFilter, roleFilter, placementFilter, searchText]);
+
+  const stats = React.useMemo(() => {
+    const videos = allMediaItems.filter(
+      (m) => m.format === 'youtube_video' || m.format === 'youtube_short'
+    ).length;
+    const visualsAndReports = allMediaItems.filter(
+      (m) =>
+        m.format === 'comic' ||
+        m.format === 'infographic' ||
+        m.format === 'report'
+    ).length;
+    const audioCount = allMediaItems.filter(
+      (m) => m.format === 'audio_overview'
+    ).length;
+    const liveOnApp = allMediaItems.filter(
+      (m) => m.showOnShowcase || m.shareWithLeaders
+    ).length;
+    return { videos, visualsAndReports, audioCount, liveOnApp };
+  }, [allMediaItems]);
+
+  return (
+    <div className="space-y-7 max-w-7xl mx-auto pb-14">
+      {/* HERO HEADER */}
+      <div className="p-6 sm:p-8 rounded-2xl bg-gradient-to-r from-red-600/15 via-amber-500/10 to-emerald-600/15 border-2 border-red-500/30 shadow-md space-y-5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge className="bg-red-600 text-white font-black text-[11px] uppercase tracking-wider">
+                <Youtube className="h-3.5 w-3.5 mr-1" />
+                Zero-API-Cost YouTube &amp; Gemini Media Engine
+              </Badge>
+              <Badge
+                variant="outline"
+                className="border-emerald-500/40 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold"
+              >
+                Videos • Shorts • Audio Overviews • Comics • Infographics • Reports
+              </Badge>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-black tracking-tight font-headline flex items-center gap-2.5 text-foreground">
-              <span className="px-2.5 py-1 rounded-xl bg-primary text-primary-foreground font-black text-base shadow">CH</span>
-              Marketing Video Studio
+            <h1 className="text-2xl sm:text-4xl font-black tracking-tight font-headline">
+              YouTube Channel &amp; Digital Media Syndication Hub
             </h1>
-            <p className="text-muted-foreground text-sm max-w-2xl leading-relaxed">
-              Create animated explainer videos and social reels for Community Hub, synchronized directly with your verified <strong>Audio Hub</strong> voice-over engine.
+            <p className="text-sm sm:text-base text-muted-foreground max-w-3xl leading-relaxed">
+              Sync your YouTube Channel feed automatically at £0 API cost, preview your Gemini &amp; NotebookLM videos, comics, infographics, audio overviews, and reports, and syndicate them in one click to Facebook, LinkedIn, WhatsApp, X, Partner Mailer, the Public Showcase, and every Community Leader&apos;s Back-Office Share Kit.
             </p>
           </div>
 
-          {/* Format Switcher & Clean Screen-Record Button */}
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <div className="bg-background/90 p-1 rounded-xl border border-border shadow-sm flex items-center">
-              <Button
-                variant={aspectMode === '16x9' ? 'default' : 'ghost'}
-                size="sm"
-                className={cn(
-                  "text-xs font-bold gap-1.5 h-8",
-                  aspectMode === '16x9' ? "bg-primary text-primary-foreground shadow" : "text-muted-foreground hover:text-foreground"
-                )}
-                onClick={() => { setAspectMode('16x9'); setCurrentTime(0); }}
-              >
-                <Monitor className="h-3.5 w-3.5" />
-                90s Explainer (16:9)
-              </Button>
-              <Button
-                variant={aspectMode === '9x16' ? 'default' : 'ghost'}
-                size="sm"
-                className={cn(
-                  "text-xs font-bold gap-1.5 h-8",
-                  aspectMode === '9x16' ? "bg-primary text-primary-foreground shadow" : "text-muted-foreground hover:text-foreground"
-                )}
-                onClick={() => { setAspectMode('9x16'); setCurrentTime(0); }}
-              >
-                <Smartphone className="h-3.5 w-3.5" />
-                30s Social Reel (9:16)
-              </Button>
-            </div>
-
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <Button
-              className="bg-amber-600 hover:bg-amber-700 text-white font-black text-xs gap-1.5 h-9 shadow-sm"
-              onClick={() => setIsCleanRecordMode(true)}
+              type="button"
+              onClick={() => openCreateMediaModal('comic')}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white font-black gap-1.5 shadow-sm"
             >
-              <Maximize2 className="h-3.5 w-3.5" />
-              Clean Screen-Record
+              <Plus className="h-4 w-4" />
+              Upload Comic / Infographic / Report
             </Button>
+            <Link href="/admin/audio-hub">
+              <Button type="button" variant="outline" className="font-bold gap-1.5">
+                <Headphones className="h-4 w-4 text-purple-600" />
+                Audio Hub
+              </Button>
+            </Link>
           </div>
         </div>
-      )}
 
-      {/* Floating Exit Button for Clean Record Mode */}
-      {isCleanRecordMode && (
-        <button
-          onClick={() => setIsCleanRecordMode(false)}
-          className="fixed top-4 right-4 z-50 px-4 py-2 rounded-xl bg-slate-900/95 hover:bg-black text-white text-xs font-bold border border-white/20 shadow-2xl backdrop-blur-md flex items-center gap-2 cursor-pointer transition hover:scale-105"
-        >
-          <Minimize2 className="h-4 w-4 text-amber-400" />
-          <span>Exit Screen-Record Mode (Esc)</span>
-        </button>
-      )}
-
-      {/* Main Studio Workspace Grid */}
-      <div className={cn("grid gap-6", isCleanRecordMode ? "grid-cols-1" : "grid-cols-1 lg:grid-cols-12")}>
-        
-        {/* Left / Center: Interactive Video Stage Canvas */}
-        <div className={cn(isCleanRecordMode ? "col-span-1" : "lg:col-span-8 flex flex-col gap-4")}>
-          
-          <Card className={cn("overflow-hidden border border-border bg-card shadow-md relative", isCleanRecordMode && "border-none rounded-none shadow-none")}>
-            
-            {/* The Cinema Video Stage Area */}
-            <div className="flex items-center justify-center p-3 sm:p-6 bg-slate-900/90 dark:bg-black/95">
-              
-              <div 
-                className={cn(
-                  "relative w-full rounded-2xl overflow-hidden shadow-2xl border-2 border-slate-700/80 bg-slate-950 text-white flex flex-col justify-between transition-all duration-300",
-                  aspectMode === '16x9' ? "aspect-video max-w-4xl" : "aspect-[9/16] max-w-sm max-h-[82vh]"
-                )}
+        {/* YOUTUBE CHANNEL RSS CONNECTION BAR + QUICK VIDEO PASTE BAR */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 pt-2 border-t border-border/60">
+          {/* Channel Feed Sync */}
+          <div className="lg:col-span-6 p-3.5 rounded-xl bg-background/90 border space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <Label className="text-[11px] font-black uppercase tracking-wider text-red-600 dark:text-red-400 flex items-center gap-1.5">
+                <Youtube className="h-4 w-4" />
+                1. Connect &amp; Sync YouTube Channel Feed (£0 API Cost)
+              </Label>
+              {channelConfig?.channelTitle && (
+                <Badge variant="secondary" className="text-[10px] font-bold">
+                  Connected: {channelConfig.channelTitle}
+                </Badge>
+              )}
+            </div>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <Input
+                value={channelInput}
+                onChange={(e) => setChannelInput(e.target.value)}
+                placeholder="https://www.youtube.com/@YourChannel or @handle or UC..."
+                className="h-9 text-xs"
+              />
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleSyncYouTubeChannel}
+                disabled={isSyncingChannel}
+                className="h-9 bg-red-600 hover:bg-red-700 text-white font-bold shrink-0 gap-1.5"
               >
-                {/* Subtle Ambient Glows */}
-                <div className="pointer-events-none absolute -top-20 -left-20 w-72 h-72 rounded-full bg-blue-500/10 blur-3xl"></div>
-                <div className="pointer-events-none absolute -bottom-20 -right-20 w-72 h-72 rounded-full bg-purple-500/10 blur-3xl"></div>
-
-                {/* Top Watermark & Scene Badge */}
-                <div className="relative z-20 flex items-center justify-between px-4 pt-3.5">
-                  <div className="flex items-center gap-2 bg-slate-900/90 backdrop-blur-md px-3 py-1 rounded-full border border-slate-700 shadow-sm">
-                    <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
-                    <span className="text-xs font-black tracking-wide text-white">Community Hub</span>
-                    <span className="text-[10px] text-slate-300 hidden sm:inline">• my-community-hub.co.uk</span>
-                  </div>
-
-                  <div className="bg-slate-900/90 backdrop-blur-md px-3 py-1 rounded-full border border-slate-700 text-[10px] font-bold text-amber-400 shadow-sm">
-                    Scene {currentScene.id} of {activeScenes.length} • {currentScene.title}
-                  </div>
-                </div>
-
-                {/* Main Dynamic Scene Stage Rendering */}
-                <div className="relative z-10 flex-1 flex items-center justify-center p-4 sm:p-6 overflow-hidden">
-                  
-                  {/* Custom Uploaded Screenshot Display */}
-                  {customScreenshots[currentScene.id] ? (
-                    <div className="w-full h-full flex flex-col items-center justify-center animate-in fade-in zoom-in-95 duration-500">
-                      <div className="relative max-h-full rounded-xl overflow-hidden shadow-2xl border border-slate-700 bg-slate-900">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img 
-                          src={customScreenshots[currentScene.id]} 
-                          alt={currentScene.title} 
-                          className="object-contain max-h-[50vh] rounded-lg"
-                        />
-                      </div>
-                    </div>
-                  ) : (
-                    /* High-Contrast Authentic Vector Cards */
-                    <div className="w-full h-full flex flex-col items-center justify-center text-center animate-in fade-in duration-500">
-                      
-                      {/* Scene 1: The Hook */}
-                      {currentScene.id === 1 && (
-                        <div className="space-y-4 max-w-md">
-                          <div className="inline-flex p-3 rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/40 shadow-sm">
-                            <Bell className="h-8 w-8 animate-bounce" />
-                          </div>
-                          <h2 className="text-xl sm:text-2xl font-black text-white leading-tight font-headline">
-                            Tired of noisy feeds & missed local updates?
-                          </h2>
-                          <div className="grid grid-cols-2 gap-2.5 text-left text-xs">
-                            <div className="p-3 rounded-xl bg-slate-900 border border-rose-500/40 text-slate-100 shadow-sm">
-                              <p className="font-black text-[10px] uppercase text-rose-400">Social Media Noise</p>
-                              <p className="text-xs text-slate-300 mt-0.5">Scattered groups & spam</p>
-                            </div>
-                            <div className="p-3 rounded-xl bg-slate-900 border border-emerald-500/40 text-slate-100 shadow-sm">
-                              <p className="font-black text-[10px] uppercase text-emerald-400">Community Hub</p>
-                              <p className="text-xs text-slate-300 mt-0.5">One verified digital hub</p>
-                            </div>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Scene 2: 8:00 AM Daily Morning Briefing */}
-                      {currentScene.id === 2 && (
-                        <div className="w-full max-w-md space-y-3 text-left">
-                          <div className="p-4 rounded-xl bg-slate-900 border border-slate-700 shadow-2xl space-y-3">
-                            <div className="flex items-center justify-between pb-2 border-b border-slate-800">
-                              <span className="text-xs font-black uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
-                                <Clock className="h-3.5 w-3.5 text-amber-400" /> 8:00 AM Daily Morning Briefing
-                              </span>
-                              <Badge className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[10px] font-bold">Live Bulletin</Badge>
-                            </div>
-                            <div className="grid grid-cols-2 gap-2 text-xs">
-                              <div className="p-2.5 rounded-lg bg-slate-800/90 border border-slate-700 flex items-center gap-2.5">
-                                <Sun className="h-5 w-5 text-amber-400 shrink-0" />
-                                <div>
-                                  <p className="font-bold text-xs text-white">16°C Sunny</p>
-                                  <p className="text-[10px] text-slate-300">Met Office Verified</p>
-                                </div>
-                              </div>
-                              <div className="p-2.5 rounded-lg bg-slate-800/90 border border-slate-700 flex items-center gap-2.5">
-                                <Truck className="h-5 w-5 text-blue-400 shrink-0" />
-                                <div>
-                                  <p className="font-bold text-xs text-white">A95 Roadworks</p>
-                                  <p className="text-[10px] text-slate-300">30-Mile Radar Active</p>
-                                </div>
-                              </div>
-                            </div>
-                            <div className="p-2.5 rounded-lg bg-amber-500/15 border border-amber-500/30 text-xs text-amber-200 leading-snug">
-                              <strong>Leader Notice:</strong> Community Council public meeting tonight at 7:00 PM.
-                            </div>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Scene 3: Interactive Boundary Map & GPS Locate Me */}
-                      {currentScene.id === 3 && (
-                        <div className="w-full max-w-md space-y-3">
-                          <div className="relative h-44 w-full rounded-xl bg-slate-900 border border-slate-700 overflow-hidden flex items-center justify-center shadow-lg">
-                            {/* Animated SVG GeoJSON Boundary Line */}
-                            <svg className="absolute inset-0 w-full h-full" viewBox="0 0 200 120">
-                              <polygon 
-                                points="30,20 170,25 185,95 120,110 25,85" 
-                                fill="rgba(16, 185, 129, 0.15)" 
-                                stroke="#10b981" 
-                                strokeWidth="2.5" 
-                                strokeDasharray="400" 
-                                strokeDashoffset="0"
-                              />
-                            </svg>
-                            {/* Center GPS Pin */}
-                            <div className="relative z-10 flex flex-col items-center">
-                              <div className="relative">
-                                <div className="absolute -inset-2 rounded-full bg-emerald-400/40 animate-ping"></div>
-                                <div className="p-2 rounded-full bg-emerald-500 text-white shadow-lg">
-                                  <MapPin className="h-5 w-5" />
-                                </div>
-                              </div>
-                              <span className="mt-1.5 text-xs font-bold text-white bg-slate-950/95 px-3 py-0.5 rounded-full border border-slate-700 shadow-md">
-                                Welcome to Inverness East
-                              </span>
-                            </div>
-                          </div>
-                          <p className="text-xs text-emerald-400 font-bold">One-Tap Live Mobile GPS Locate Me & Postcode Search</p>
-                        </div>
-                      )}
-
-                      {/* Scene 4: Virtual High Street & Local Economy */}
-                      {currentScene.id === 4 && (
-                        <div className="w-full max-w-md space-y-2.5 text-left">
-                          <div className="grid grid-cols-2 gap-2 text-xs">
-                            <div className="p-3 rounded-xl bg-slate-900 border border-slate-700 shadow-md space-y-1">
-                              <ShoppingBag className="h-5 w-5 text-amber-400" />
-                              <p className="font-bold text-white text-xs">Highland Bakery</p>
-                              <Badge className="bg-emerald-500/20 text-emerald-300 text-[10px] border border-emerald-500/40">Doorstep Courier</Badge>
-                            </div>
-                            <div className="p-3 rounded-xl bg-slate-900 border border-slate-700 shadow-md space-y-1">
-                              <Calendar className="h-5 w-5 text-blue-400" />
-                              <p className="font-bold text-white text-xs">Farmers Market</p>
-                              <Badge className="bg-blue-500/20 text-blue-300 text-[10px] border border-blue-500/40">This Saturday</Badge>
-                            </div>
-                          </div>
-                          <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-center text-xs text-slate-200">
-                            Local Jobs • Community Charities • Neighbour Buy, Swap & Sell
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Scene 5: Civic Voice & Emergency Resilience */}
-                      {currentScene.id === 5 && (
-                        <div className="w-full max-w-md space-y-2.5 text-left">
-                          <div className="p-3.5 rounded-xl bg-slate-900 border border-amber-500/50 shadow-xl space-y-2.5">
-                            <div className="flex items-center justify-between">
-                              <span className="text-xs font-black uppercase text-amber-400 flex items-center gap-1.5">
-                                <ShieldAlert className="h-4 w-4" /> CEAP Civil Resilience Engine
-                              </span>
-                              <Badge className="bg-amber-500/20 text-amber-300 border border-amber-500/50 text-[10px] font-bold">Amber Ready</Badge>
-                            </div>
-                            <div className="p-2 rounded-lg bg-slate-800/80 border border-slate-700 text-xs text-slate-200 leading-snug">
-                              Volunteer Asset Roster: <strong>4x4 Drivers, Generators & Radio Operators</strong>
-                            </div>
-                            <div className="p-2 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-xs text-emerald-300 flex items-center justify-between font-medium">
-                              <span>Leader Revenue Share</span>
-                              <strong className="text-white font-bold">40%+ Reinvested</strong>
-                            </div>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Scene 6: Call to Action */}
-                      {currentScene.id === 6 && (
-                        <div className="space-y-4 max-w-md">
-                          <div className="inline-flex p-3 rounded-2xl bg-primary text-primary-foreground font-black text-2xl shadow-xl">
-                            CH
-                          </div>
-                          <h2 className="text-2xl sm:text-3xl font-black text-white leading-tight font-headline">
-                            Community Hub
-                          </h2>
-                          <p className="text-sm text-emerald-400 font-bold uppercase tracking-wider">
-                            Your Town, Connected.
-                          </p>
-                          <div className="inline-block px-5 py-2.5 rounded-xl bg-slate-900 text-amber-300 font-mono text-sm font-bold border border-slate-700 shadow-xl">
-                            my-community-hub.co.uk
-                          </div>
-                        </div>
-                      )}
-
-                    </div>
-                  )}
-
-                </div>
-
-                {/* High-Contrast Subtitles Overlay */}
-                {showSubtitles && (
-                  <div className="relative z-20 px-4 pb-3 flex justify-center">
-                    <div className="max-w-2xl bg-black/90 backdrop-blur-md border border-white/20 px-4 py-2 rounded-xl shadow-2xl text-center">
-                      <p className="text-xs sm:text-sm font-bold text-white leading-snug">
-                        {currentScene.subtitle}
-                      </p>
-                    </div>
-                  </div>
+                {isSyncingChannel ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-3.5 w-3.5" />
                 )}
-
-              </div>
-
+                Sync Channel
+              </Button>
             </div>
-
-            {/* Bottom Timeline & Player Controls Bar */}
-            <div className="p-4 bg-card border-t border-border text-foreground flex flex-col gap-3.5">
-              
-              {/* Timeline Slider with Timestamps */}
-              <div className="flex items-center gap-3">
-                <span className="text-xs font-mono font-bold text-foreground w-12 text-right">
-                  {formatTime(currentTime)}
+            {channelConfig?.subscribeUrl && (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground pt-0.5">
+                <span>
+                  Auto-pulls latest public videos &amp; Shorts via YouTube RSS
                 </span>
-                <Slider
-                  value={[currentTime]}
-                  max={totalDuration}
-                  step={0.1}
-                  onValueChange={([val]) => handleSeek(val)}
-                  className="flex-1 cursor-pointer"
-                />
-                <span className="text-xs font-mono font-bold text-foreground w-12">
-                  {formatTime(totalDuration)}
-                </span>
-              </div>
-
-              {/* Main Control Buttons */}
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                
-                {/* Play / Pause / Reset */}
                 <div className="flex items-center gap-2">
-                  <Button
-                    onClick={togglePlay}
-                    className="bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-xs gap-1.5 h-8 px-4 shadow"
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCopy(
+                        'subUrl',
+                        channelConfig.subscribeUrl!,
+                        'YouTube Subscribe Link'
+                      )
+                    }
+                    className="text-red-600 dark:text-red-400 font-bold hover:underline flex items-center gap-1"
                   >
-                    {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-                    <span>{isPlaying ? 'Pause' : 'Play Preview'}</span>
-                  </Button>
-
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    onClick={handleReset}
-                    className="h-8 w-8 text-foreground"
-                    title="Restart from beginning"
+                    <Copy className="h-3 w-3" /> Copy Subscribe Link
+                  </button>
+                  <a
+                    href={channelConfig.channelUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-bold hover:underline flex items-center gap-1"
                   >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                  </Button>
-
-                  {/* Playback Speed */}
-                  <Select value={String(playbackSpeed)} onValueChange={(val) => setPlaybackSpeed(Number(val))}>
-                    <SelectTrigger className="h-8 w-18 text-xs">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="1">1.0x</SelectItem>
-                      <SelectItem value="1.25">1.25x</SelectItem>
-                      <SelectItem value="1.5">1.5x</SelectItem>
-                    </SelectContent>
-                  </Select>
+                    Open Channel <ExternalLink className="h-3 w-3" />
+                  </a>
                 </div>
-
-                {/* Scene Jump Pills */}
-                <div className="hidden sm:flex items-center gap-1.5 overflow-x-auto max-w-md py-1">
-                  {activeScenes.map((scene) => (
-                    <Button
-                      key={scene.id}
-                      variant={currentScene.id === scene.id ? 'default' : 'outline'}
-                      size="sm"
-                      onClick={() => handleSeek(scene.start)}
-                      className={cn(
-                        "h-7 px-2.5 text-xs font-bold rounded-lg transition",
-                        currentScene.id === scene.id 
-                          ? "bg-primary text-primary-foreground shadow" 
-                          : "text-foreground hover:bg-muted"
-                      )}
-                    >
-                      Scene {scene.id}
-                    </Button>
-                  ))}
-                </div>
-
-                {/* Subtitles & Volume */}
-                <div className="flex items-center gap-2">
-                  <Button
-                    variant={showSubtitles ? "default" : "outline"}
-                    size="sm"
-                    onClick={() => setShowSubtitles(!showSubtitles)}
-                    className="h-8 text-xs font-semibold gap-1.5"
-                  >
-                    <Subtitles className="h-3.5 w-3.5" />
-                    Subtitles: {showSubtitles ? 'ON' : 'OFF'}
-                  </Button>
-
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => setIsMuted(!isMuted)}
-                    className="h-8 w-8 text-foreground"
-                  >
-                    {isMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-                  </Button>
-                </div>
-
               </div>
-
-            </div>
-
-          </Card>
-
-        </div>
-
-        {/* Right Column: Audio Hub Integration & Scene Controls */}
-        {!isCleanRecordMode && (
-          <div className="lg:col-span-4 flex flex-col gap-5">
-            
-            {/* Audio Hub Voice Engine Card */}
-            <Card className="border border-border bg-card shadow-sm">
-              <CardHeader className="pb-3 border-b border-border/60">
-                <div className="flex items-center justify-between">
-                  <CardTitle className="text-base font-bold flex items-center gap-2 text-foreground">
-                    <Mic className="h-4 w-4 text-primary" />
-                    Audio Hub Voice Engine
-                  </CardTitle>
-                  <Badge variant="outline" className="text-[10px] font-bold border-primary/30 text-primary">Live TTS</Badge>
-                </div>
-                <CardDescription className="text-xs text-muted-foreground">
-                  Generate narrative speech using the high-quality voices from your Audio Hub.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="pt-4 space-y-4">
-                
-                {/* Voice Selection */}
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-foreground">Select Voice Character</label>
-                  <Select value={selectedVoice} onValueChange={setSelectedVoice}>
-                    <SelectTrigger className="w-full text-xs text-foreground bg-background">
-                      <SelectValue placeholder="Select Audio Hub voice..." />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {AUDIO_HUB_VOICES.map(voice => (
-                        <SelectItem key={voice.value} value={voice.value} className="text-xs text-foreground">
-                          {voice.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                {/* Generate AI Voice Button */}
-                <Button
-                  onClick={handleGenerateVoiceover}
-                  disabled={isGeneratingVoice}
-                  className="w-full font-bold text-xs gap-2 bg-primary hover:bg-primary/90 text-primary-foreground shadow"
-                >
-                  {isGeneratingVoice ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      <span>Synthesizing Voice-Over...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles className="h-4 w-4" />
-                      <span>Generate Voice-Over with {selectedVoice}</span>
-                    </>
-                  )}
-                </Button>
-
-                {/* Choose Pre-existing Audio Tour from Audio Hub */}
-                {availableAudioTours.length > 0 && (
-                  <div className="space-y-1.5 pt-2 border-t border-border/60">
-                    <label className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                      <Music className="h-3.5 w-3.5 text-primary" />
-                      Or Pick Existing Audio Hub Track
-                    </label>
-                    <Select 
-                      value={selectedTourId} 
-                      onValueChange={(id) => {
-                        setSelectedTourId(id);
-                        const tour = availableAudioTours.find(t => t.id === id);
-                        if (tour?.audioUrl) {
-                          setAudioUrl(tour.audioUrl);
-                          if (audioRef.current) audioRef.current.src = tour.audioUrl;
-                          toast({ title: "Track Loaded", description: `Attached "${tour.title}" to Video Studio.` });
-                        }
-                      }}
-                    >
-                      <SelectTrigger className="w-full text-xs text-foreground bg-background">
-                        <SelectValue placeholder="Choose an audio tour..." />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="none">-- None (Use timeline) --</SelectItem>
-                        {availableAudioTours.map(t => (
-                          <SelectItem key={t.id} value={t.id} className="text-xs text-foreground truncate">
-                            {t.title}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                )}
-
-                {/* Manual Audio File Upload */}
-                <div className="space-y-1.5 pt-2 border-t border-border/60">
-                  <label className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                    <Upload className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-                    Load Local MP3 / WAV
-                  </label>
-                  <input
-                    type="file"
-                    accept="audio/*"
-                    onChange={handleAudioUpload}
-                    className="block w-full text-xs text-muted-foreground file:mr-2 file:py-1 file:px-2.5 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-primary/10 file:text-primary hover:file:bg-primary/20 cursor-pointer"
-                  />
-                </div>
-
-              </CardContent>
-            </Card>
-
-            {/* Scene Script & Screenshot Customizer */}
-            <Card className="border border-border bg-card shadow-sm">
-              <CardHeader className="pb-3 border-b border-border/60">
-                <CardTitle className="text-base font-bold flex items-center gap-2 text-foreground">
-                  <FileText className="h-4 w-4 text-amber-500" />
-                  Scene {currentScene.id} Inspector
-                </CardTitle>
-                <CardDescription className="text-xs text-muted-foreground">
-                  Review the exact script and replace mockups with real logged-in screenshots.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="pt-4 space-y-3.5">
-                
-                {/* Voice-Over Text */}
-                <div className="space-y-1">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Voice-Over Script</span>
-                  <p className="text-xs bg-muted p-3 rounded-lg border border-border leading-relaxed text-foreground font-medium italic">
-                    &quot;{currentScene.voiceOver}&quot;
-                  </p>
-                </div>
-
-                {/* On-Screen Text */}
-                <div className="space-y-1">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">On-Screen Caption</span>
-                  <div className="text-xs bg-muted/60 p-2.5 rounded-lg border border-border font-semibold text-foreground">
-                    {currentScene.onScreenText}
-                  </div>
-                </div>
-
-                {/* Custom Screenshot Slot */}
-                <div className="space-y-1.5 pt-2 border-t border-border/60">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
-                    <span>Scene {currentScene.id} Custom Screenshot</span>
-                    {customScreenshots[currentScene.id] && (
-                      <span className="text-emerald-600 dark:text-emerald-400 font-bold">✓ Attached</span>
-                    )}
-                  </span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={(e) => handleScreenshotUpload(currentScene.id, e)}
-                    className="block w-full text-xs text-muted-foreground file:mr-2 file:py-1 file:px-2.5 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-primary/10 file:text-primary hover:file:bg-primary/20 cursor-pointer"
-                  />
-                  {customScreenshots[currentScene.id] && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setCustomScreenshots(prev => {
-                        const copy = { ...prev };
-                        delete copy[currentScene.id];
-                        return copy;
-                      })}
-                      className="text-[10px] h-6 text-destructive hover:bg-destructive/10 px-2 font-bold"
-                    >
-                      Clear custom image (Revert to UI card)
-                    </Button>
-                  )}
-                </div>
-
-              </CardContent>
-            </Card>
-
+            )}
           </div>
-        )}
 
+          {/* Quick Single YouTube Video / Short / Unlisted Paste */}
+          <div className="lg:col-span-6 p-3.5 rounded-xl bg-background/90 border space-y-2">
+            <Label className="text-[11px] font-black uppercase tracking-wider text-foreground flex items-center gap-1.5">
+              <Video className="h-4 w-4 text-primary" />
+              2. Quick-Add Individual YouTube Video, Short, Unlisted Link or Playlist
+            </Label>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <Input
+                value={quickYoutubeUrl}
+                onChange={(e) => setQuickYoutubeUrl(e.target.value)}
+                placeholder="Paste https://youtu.be/... or youtube.com/watch?v=... or /shorts/..."
+                className="h-9 text-xs flex-1"
+              />
+              <Select
+                value={quickTargetRole}
+                onValueChange={(v) => setQuickTargetRole(v as MediaTargetRole)}
+              >
+                <SelectTrigger className="h-9 w-full sm:w-44 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {Object.entries(ROLE_META).map(([k, cfg]) => (
+                    <SelectItem key={k} value={k} className="text-xs">
+                      {cfg.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleQuickImportYouTube}
+                disabled={isQuickImporting || !quickYoutubeUrl.trim()}
+                className="h-9 font-bold shrink-0 gap-1.5"
+              >
+                {isQuickImporting ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Plus className="h-3.5 w-3.5" />
+                )}
+                Add Video
+              </Button>
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              Automatically pulls video title &amp; HD thumbnail via YouTube oEmbed (works for Public &amp; Unlisted links).
+            </p>
+          </div>
+        </div>
       </div>
 
+      {/* 4 KPI CARDS */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <Card className="border-t-4 border-t-red-600 shadow-sm">
+          <CardContent className="p-3.5">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+              YouTube Videos &amp; Shorts
+            </p>
+            <div className="text-2xl font-black mt-0.5">{stats.videos}</div>
+            <p className="text-[10px] text-muted-foreground">
+              16:9 explainers &amp; 9:16 Reels
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card className="border-t-4 border-t-amber-500 shadow-sm">
+          <CardContent className="p-3.5">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+              Comics, Infographics &amp; Reports
+            </p>
+            <div className="text-2xl font-black mt-0.5">
+              {stats.visualsAndReports}
+            </div>
+            <p className="text-[10px] text-muted-foreground">
+              Gemini &amp; NotebookLM visuals
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card className="border-t-4 border-t-purple-600 shadow-sm">
+          <CardContent className="p-3.5">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+              Audio Overviews
+            </p>
+            <div className="text-2xl font-black mt-0.5">{stats.audioCount}</div>
+            <p className="text-[10px] text-muted-foreground">
+              Synced with Audio Hub
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card className="border-t-4 border-t-emerald-500 shadow-sm">
+          <CardContent className="p-3.5">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+              Published to App &amp; Leaders
+            </p>
+            <div className="text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-0.5">
+              {stats.liveOnApp}
+            </div>
+            <p className="text-[10px] text-muted-foreground">
+              Live on Showcase &amp; Leader Share Kit
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* MAIN CINEMA PREVIEW & SOCIAL SYNDICATION STAGE */}
+      {activeItem ? (
+        <Card className="border-2 border-primary/25 shadow-lg overflow-hidden">
+          <CardHeader className="bg-muted/30 border-b pb-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge
+                    variant="outline"
+                    className={cn(
+                      'text-[11px] font-bold',
+                      FORMAT_META[activeItem.format].badgeClass
+                    )}
+                  >
+                    {FORMAT_META[activeItem.format].label}
+                  </Badge>
+                  <Badge variant="secondary" className="text-[11px] font-bold">
+                    Target: {ROLE_META[activeItem.targetRole]?.label || 'All'}
+                  </Badge>
+                  {activeItem.isFeaturedHero && (
+                    <Badge className="bg-amber-500 text-slate-950 font-black text-[10px]">
+                      ⭐ Featured Hero
+                    </Badge>
+                  )}
+                </div>
+                <CardTitle className="text-xl sm:text-2xl font-black">
+                  {activeItem.title}
+                </CardTitle>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-8 text-xs font-bold gap-1.5"
+                  onClick={() =>
+                    handleOpenQrModal(activeShareUrl, activeItem.title)
+                  }
+                >
+                  <QrCode className="h-3.5 w-3.5 text-primary" />
+                  Video / Media QR
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-8 text-xs font-bold gap-1.5"
+                  onClick={() => openEditMediaModal(activeItem)}
+                >
+                  <Edit3 className="h-3.5 w-3.5" />
+                  {activeItem.sourceOrigin === 'audio_hub'
+                    ? 'Open in Audio Hub'
+                    : 'Edit Details'}
+                </Button>
+                <a
+                  href={activeShareUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="h-8 text-xs font-bold bg-red-600 hover:bg-red-700 text-white gap-1.5"
+                  >
+                    Open Live Link <ExternalLink className="h-3.5 w-3.5" />
+                  </Button>
+                </a>
+              </div>
+            </div>
+          </CardHeader>
+
+          <CardContent className="p-5 sm:p-6">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              {/* LEFT: LIVE EMBEDDED YOUTUBE / MEDIA PREVIEW PLAYER */}
+              <div className="lg:col-span-7 space-y-4">
+                {activeItem.embedUrl || activeItem.youtubeId ? (
+                  <div
+                    className={cn(
+                      'rounded-2xl overflow-hidden bg-slate-950 border shadow-inner mx-auto',
+                      activeItem.format === 'youtube_short'
+                        ? 'max-w-[320px] aspect-[9/16]'
+                        : 'w-full aspect-video'
+                    )}
+                  >
+                    <iframe
+                      key={`${activeItem.id}_${startAtTimestamp}`}
+                      src={`${
+                        activeItem.embedUrl ||
+                        `https://www.youtube.com/embed/${activeItem.youtubeId}`
+                      }${
+                        parseTimestampToSeconds(startAtTimestamp) > 0
+                          ? `${
+                              (
+                                activeItem.embedUrl || ''
+                              ).includes('?')
+                                ? '&'
+                                : '?'
+                            }start=${parseTimestampToSeconds(startAtTimestamp)}`
+                          : ''
+                      }`}
+                      title={activeItem.title}
+                      className="w-full h-full border-0"
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                      allowFullScreen
+                    />
+                  </div>
+                ) : activeItem.format === 'audio_overview' &&
+                  activeItem.assetUrl ? (
+                  <div className="p-6 rounded-2xl bg-gradient-to-br from-purple-950 via-slate-900 to-indigo-950 text-white border border-purple-500/30 space-y-4">
+                    <div className="flex items-center gap-3">
+                      <div className="h-12 w-12 rounded-2xl bg-purple-500/20 border border-purple-400/40 flex items-center justify-center">
+                        <Headphones className="h-6 w-6 text-purple-300" />
+                      </div>
+                      <div>
+                        <p className="text-xs uppercase tracking-wider text-purple-300 font-bold">
+                          NotebookLM / Community Hub Audio Overview
+                        </p>
+                        <p className="font-black text-lg">{activeItem.title}</p>
+                      </div>
+                    </div>
+                    <audio
+                      controls
+                      src={resolvePlayableMediaUrl(activeItem.assetUrl)}
+                      className="w-full"
+                    />
+                    <p className="text-xs text-slate-300 leading-relaxed">
+                      Public Branded Listen Page:{' '}
+                      <span className="font-mono text-emerald-300">
+                        {activeItem.watchUrl}
+                      </span>
+                    </p>
+                  </div>
+                ) : activeItem.format === 'comic' ||
+                  activeItem.format === 'infographic' ? (
+                  <div className="rounded-2xl overflow-hidden bg-slate-950/95 border p-3 flex flex-col items-center justify-center space-y-3">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={resolvePlayableMediaUrl(
+                        activeItem.assetUrl ||
+                          activeItem.thumbnailUrl ||
+                          activeItem.watchUrl
+                      )}
+                      alt={activeItem.title}
+                      className="max-h-[460px] w-auto object-contain rounded-lg"
+                    />
+                    <div className="flex items-center gap-2">
+                      <a
+                        href={resolvePlayableMediaUrl(
+                          activeItem.assetUrl || activeItem.watchUrl
+                        )}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <Button size="sm" variant="secondary" className="text-xs font-bold gap-1.5">
+                          <ExternalLink className="h-3.5 w-3.5" /> View Full Resolution
+                        </Button>
+                      </a>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="p-8 rounded-2xl bg-muted/40 border text-center space-y-3">
+                    <FileText className="h-12 w-12 mx-auto text-sky-600" />
+                    <p className="font-black text-base">{activeItem.title}</p>
+                    <p className="text-xs text-muted-foreground max-w-md mx-auto">
+                      {activeItem.description ||
+                        'Deep-dive briefing document ready to view, download, or attach to LinkedIn and council emails.'}
+                    </p>
+                    <a
+                      href={resolvePlayableMediaUrl(
+                        activeItem.assetUrl || activeItem.watchUrl
+                      )}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <Button className="font-bold gap-1.5">
+                        <Download className="h-4 w-4" /> Open / Download Briefing Report
+                      </Button>
+                    </a>
+                  </div>
+                )}
+
+                {/* Controls Below Player: Timestamp Deep Link, HD Thumbnail & Live App Toggles */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {(activeItem.youtubeId || activeItem.embedUrl) && (
+                    <div className="p-3 rounded-xl bg-muted/30 border space-y-1.5">
+                      <Label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
+                        <Clock className="h-3.5 w-3.5 text-primary" />
+                        Start Link at Timestamp (Optional)
+                      </Label>
+                      <div className="flex items-center gap-2">
+                        <Input
+                          value={startAtTimestamp}
+                          onChange={(e) => setStartAtTimestamp(e.target.value)}
+                          placeholder="e.g. 1:15 or 45"
+                          className="h-8 text-xs font-mono"
+                        />
+                        {activeItem.youtubeId && (
+                          <a
+                            href={`https://i.ytimg.com/vi/${activeItem.youtubeId}/maxresdefault.jpg`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title="Open HD YouTube Thumbnail"
+                          >
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="h-8 text-xs shrink-0 gap-1"
+                            >
+                              <ImageIcon className="h-3.5 w-3.5" /> HD Thumb
+                            </Button>
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Live App Distribution Switches (#5) */}
+                  <div
+                    className={cn(
+                      'p-3 rounded-xl bg-emerald-500/5 border border-emerald-500/25 space-y-2',
+                      !(activeItem.youtubeId || activeItem.embedUrl) &&
+                        'sm:col-span-2'
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold flex items-center gap-1.5">
+                        <Globe className="h-3.5 w-3.5 text-sky-600" />
+                        Show on Public `/showcase`
+                      </span>
+                      <Switch
+                        checked={Boolean(activeItem.showOnShowcase)}
+                        onCheckedChange={(c) =>
+                          handleToggleFlag(activeItem, 'showOnShowcase', c)
+                        }
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-emerald-500/20">
+                      <span className="text-xs font-bold flex items-center gap-1.5">
+                        <Crown className="h-3.5 w-3.5 text-amber-600" />
+                        Leader Back-Office Share Kit
+                      </span>
+                      <Switch
+                        checked={Boolean(activeItem.shareWithLeaders)}
+                        onCheckedChange={(c) =>
+                          handleToggleFlag(activeItem, 'shareWithLeaders', c)
+                        }
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {activeItem.description && (
+                  <p className="text-xs text-muted-foreground leading-relaxed bg-muted/20 p-3 rounded-xl border">
+                    {activeItem.description}
+                  </p>
+                )}
+              </div>
+
+              {/* RIGHT: SMART SOCIAL POST COMPOSER & 1-CLICK SYNDICATION BAR */}
+              <div className="lg:col-span-5 space-y-4">
+                <div className="p-4 rounded-2xl bg-card border-2 border-border space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-black uppercase tracking-wider flex items-center gap-1.5">
+                      <Share2 className="h-4 w-4 text-emerald-600" />
+                      Social Syndication Studio
+                    </h3>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 text-xs font-bold gap-1"
+                      onClick={() =>
+                        handleCopy('shareUrl', activeShareUrl, 'Direct Media Link')
+                      }
+                    >
+                      {copiedKey === 'shareUrl' ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-600" />
+                      ) : (
+                        <Link2 className="h-3.5 w-3.5" />
+                      )}
+                      Copy Watch Link
+                    </Button>
+                  </div>
+
+                  {/* Platform Style Selector */}
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        { id: 'linkedin', label: 'LinkedIn' },
+                        { id: 'facebook', label: 'Facebook' },
+                        { id: 'whatsapp', label: 'WhatsApp' },
+                        { id: 'x', label: 'X / Post' },
+                        { id: 'instagram', label: 'Instagram / TikTok' },
+                      ] as { id: SocialNetworkStyle; label: string }[]
+                    ).map((net) => (
+                      <Button
+                        key={net.id}
+                        type="button"
+                        size="sm"
+                        variant={socialNetwork === net.id ? 'default' : 'outline'}
+                        className="h-7 px-2.5 text-xs font-bold"
+                        onClick={() => setSocialNetwork(net.id)}
+                      >
+                        {net.label}
+                      </Button>
+                    ))}
+                  </div>
+
+                  {/* Editable Social Copy */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <Label className="text-[11px] font-bold text-muted-foreground">
+                        Auto-Built Post Copy (Watch Link + Free Sign-Up Link)
+                      </Label>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() =>
+                          handleCopy(
+                            'postBody',
+                            customPostText,
+                            'Full Social Post'
+                          )
+                        }
+                        className="h-7 px-2.5 text-xs font-black bg-emerald-600 hover:bg-emerald-700 text-white gap-1"
+                      >
+                        {copiedKey === 'postBody' ? (
+                          <Check className="h-3.5 w-3.5" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" />
+                        )}
+                        Copy Post Text
+                      </Button>
+                    </div>
+                    <Textarea
+                      value={customPostText}
+                      onChange={(e) => setCustomPostText(e.target.value)}
+                      rows={9}
+                      className="text-xs leading-relaxed"
+                    />
+                  </div>
+
+                  {/* 1-Click Direct Network Share Launchers */}
+                  <div className="space-y-2 pt-1 border-t">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                      1-Click Share Launchers (Tip: Click &ldquo;Copy Post Text&rdquo; first, then paste!)
+                    </p>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      <a
+                        href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(
+                          activeShareUrl
+                        )}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => {
+                          navigator.clipboard.writeText(customPostText).catch(() => {});
+                        }}
+                      >
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="w-full bg-[#1877F2] hover:bg-[#1877F2]/90 text-white font-bold text-xs"
+                        >
+                          Facebook
+                        </Button>
+                      </a>
+
+                      <a
+                        href={`https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(
+                          activeShareUrl
+                        )}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => {
+                          navigator.clipboard.writeText(customPostText).catch(() => {});
+                        }}
+                      >
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="w-full bg-[#0A66C2] hover:bg-[#0A66C2]/90 text-white font-bold text-xs"
+                        >
+                          LinkedIn
+                        </Button>
+                      </a>
+
+                      <a
+                        href={`https://api.whatsapp.com/send?text=${encodeURIComponent(
+                          customPostText
+                        )}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="w-full bg-[#25D366] hover:bg-[#25D366]/90 text-slate-950 font-black text-xs"
+                        >
+                          WhatsApp
+                        </Button>
+                      </a>
+
+                      <a
+                        href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(
+                          `🎬 ${activeItem.title} — Watch & join free at My Community Hub:`
+                        )}&url=${encodeURIComponent(activeShareUrl)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="w-full font-bold text-xs"
+                        >
+                          X (Twitter)
+                        </Button>
+                      </a>
+
+                      <a
+                        href={`https://www.reddit.com/submit?url=${encodeURIComponent(
+                          activeShareUrl
+                        )}&title=${encodeURIComponent(activeItem.title)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="w-full font-bold text-xs"
+                        >
+                          Reddit
+                        </Button>
+                      </a>
+
+                      <a
+                        href={`mailto:?subject=${encodeURIComponent(
+                          activeItem.title
+                        )}&body=${encodeURIComponent(customPostText)}`}
+                      >
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="w-full font-bold text-xs"
+                        >
+                          Email App
+                        </Button>
+                      </a>
+                    </div>
+                  </div>
+
+                  {/* Internal Platform Distribution (#4) */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      className="font-bold text-xs gap-1.5"
+                      onClick={() => handleSendToPartnerMailer(activeItem)}
+                    >
+                      <Mail className="h-3.5 w-3.5 text-primary" />
+                      Send via Partner Mailer
+                    </Button>
+                    <Link href="/admin/announcements">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="w-full font-bold text-xs gap-1.5"
+                      >
+                        <Megaphone className="h-3.5 w-3.5 text-amber-600" />
+                        Announcements
+                      </Button>
+                    </Link>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      ) : (
+        <Card className="border-dashed border-2 p-10 text-center space-y-4">
+          <Youtube className="h-12 w-12 mx-auto text-red-600 opacity-80" />
+          <div className="space-y-1">
+            <h3 className="text-lg font-black">
+              Your YouTube &amp; Gemini Media Vault Is Ready
+            </h3>
+            <p className="text-sm text-muted-foreground max-w-xl mx-auto">
+              Paste your YouTube Channel `@handle` above to sync all your latest uploads automatically at £0 API cost, paste a single YouTube video link, or upload a Gemini/NotebookLM Comic, Infographic, or Briefing Report.
+            </p>
+          </div>
+          <div className="flex flex-wrap justify-center gap-2">
+            <Button
+              type="button"
+              onClick={() => openCreateMediaModal('youtube_video')}
+              className="bg-red-600 hover:bg-red-700 text-white font-bold gap-1.5"
+            >
+              <Plus className="h-4 w-4" /> Add First YouTube Video
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => openCreateMediaModal('comic')}
+              className="font-bold gap-1.5"
+            >
+              <Upload className="h-4 w-4" /> Upload Comic / Infographic
+            </Button>
+          </div>
+        </Card>
+      )}
+
+      {/* FILTERABLE MULTI-FORMAT MEDIA VAULT GRID */}
+      <div className="space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-black tracking-tight">
+              Media Vault &amp; Feed Controls ({filteredItems.length})
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              Click any card to load it into the Theatre Preview &amp; Social Syndication Stage above.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative w-full sm:w-56">
+              <Search className="h-3.5 w-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={searchText}
+                onChange={(e) => setSearchText(e.target.value)}
+                placeholder="Search media vault..."
+                className="h-8 pl-8 pr-7 text-xs"
+              />
+              {searchText && (
+                <button
+                  type="button"
+                  onClick={() => setSearchText('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+
+            <Select
+              value={roleFilter}
+              onValueChange={(v) => setRoleFilter(v as any)}
+            >
+              <SelectTrigger className="h-8 w-44 text-xs">
+                <SelectValue placeholder="Filter by Role" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all_roles" className="text-xs font-bold">
+                  All Target Audiences
+                </SelectItem>
+                {Object.entries(ROLE_META).map(([k, cfg]) => (
+                  <SelectItem key={k} value={k} className="text-xs">
+                    {cfg.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            <Select
+              value={placementFilter}
+              onValueChange={(v) => setPlacementFilter(v as any)}
+            >
+              <SelectTrigger className="h-8 w-40 text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="any" className="text-xs">
+                  All Placements
+                </SelectItem>
+                <SelectItem value="showcase" className="text-xs">
+                  🌐 On Showcase
+                </SelectItem>
+                <SelectItem value="leaders" className="text-xs">
+                  👑 In Leader Kit
+                </SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+
+        {/* Format Tabs */}
+        <div className="flex flex-wrap gap-1.5">
+          <Button
+            type="button"
+            size="sm"
+            variant={formatFilter === 'all' ? 'default' : 'outline'}
+            className="h-8 text-xs font-bold"
+            onClick={() => setFormatFilter('all')}
+          >
+            All Media ({allMediaItems.length})
+          </Button>
+          {(Object.keys(FORMAT_META) as MediaFormatType[]).map((fmt) => {
+            const Icon = FORMAT_META[fmt].icon;
+            const count = allMediaItems.filter((m) => m.format === fmt).length;
+            return (
+              <Button
+                key={fmt}
+                type="button"
+                size="sm"
+                variant={formatFilter === fmt ? 'default' : 'outline'}
+                className="h-8 text-xs font-bold gap-1.5"
+                onClick={() => setFormatFilter(fmt)}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                {FORMAT_META[fmt].shortLabel} ({count})
+              </Button>
+            );
+          })}
+        </div>
+
+        {mediaLoading ? (
+          <div className="flex items-center justify-center h-48 gap-2 text-muted-foreground">
+            <Loader2 className="h-6 w-6 animate-spin" />
+            <span className="text-xs font-bold">Loading Media Vault...</span>
+          </div>
+        ) : filteredItems.length === 0 ? (
+          <div className="p-10 rounded-2xl border border-dashed text-center text-muted-foreground text-sm">
+            No media items match the selected filters.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {filteredItems.map((item) => {
+              const isSelected = item.id === activeItem?.id;
+              const FmtIcon = FORMAT_META[item.format].icon;
+
+              return (
+                <Card
+                  key={item.id}
+                  onClick={() => {
+                    setSelectedId(item.id);
+                    window.scrollTo({ top: 180, behavior: 'smooth' });
+                  }}
+                  className={cn(
+                    'cursor-pointer transition-all hover:shadow-md overflow-hidden flex flex-col justify-between',
+                    isSelected
+                      ? 'ring-2 ring-primary border-primary'
+                      : 'border-border'
+                  )}
+                >
+                  <div>
+                    {/* Thumbnail / Cover */}
+                    <div className="relative aspect-video bg-slate-900 overflow-hidden">
+                      {item.thumbnailUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={resolvePlayableMediaUrl(item.thumbnailUrl)}
+                          alt={item.title}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-slate-900 via-indigo-950 to-emerald-950 text-white gap-2">
+                          <FmtIcon className="h-9 w-9 opacity-80" />
+                          <span className="text-[11px] font-bold opacity-80">
+                            {FORMAT_META[item.format].shortLabel}
+                          </span>
+                        </div>
+                      )}
+
+                      <div className="absolute top-2 left-2 flex flex-wrap gap-1">
+                        <Badge className="bg-slate-950/85 text-white border-white/20 text-[10px] font-bold">
+                          {FORMAT_META[item.format].shortLabel}
+                        </Badge>
+                        {item.isFeaturedHero && (
+                          <Badge className="bg-amber-500 text-slate-950 text-[10px] font-black">
+                            ⭐ Hero
+                          </Badge>
+                        )}
+                      </div>
+
+                      <div className="absolute inset-0 bg-black/20 opacity-0 hover:opacity-100 transition-opacity flex items-center justify-center">
+                        <div className="h-11 w-11 rounded-full bg-red-600 text-white flex items-center justify-center shadow-lg">
+                          <Play className="h-5 w-5 fill-current ml-0.5" />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="p-4 space-y-2">
+                      <p className="text-[11px] font-bold text-primary">
+                        {ROLE_META[item.targetRole]?.label || 'All UK Residents'}
+                      </p>
+                      <h3 className="font-black text-sm leading-snug line-clamp-2">
+                        {item.title}
+                      </h3>
+                      {item.description && (
+                        <p className="text-xs text-muted-foreground line-clamp-2">
+                          {item.description}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Card Footer Toggles & Quick Actions */}
+                  <div
+                    className="px-4 py-2.5 bg-muted/30 border-t flex items-center justify-between gap-2"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div className="flex items-center gap-3 text-[11px] font-bold">
+                      <label className="flex items-center gap-1 cursor-pointer">
+                        <Switch
+                          checked={Boolean(item.showOnShowcase)}
+                          onCheckedChange={(c) =>
+                            handleToggleFlag(item, 'showOnShowcase', c)
+                          }
+                          className="scale-75"
+                        />
+                        <span>Showcase</span>
+                      </label>
+                      <label className="flex items-center gap-1 cursor-pointer">
+                        <Switch
+                          checked={Boolean(item.shareWithLeaders)}
+                          onCheckedChange={(c) =>
+                            handleToggleFlag(item, 'shareWithLeaders', c)
+                          }
+                          className="scale-75"
+                        />
+                        <span>Leaders</span>
+                      </label>
+                    </div>
+
+                    <div className="flex items-center gap-1">
+                      {item.sourceOrigin !== 'audio_hub' && (
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          className={cn(
+                            'h-7 w-7',
+                            item.isFeaturedHero && 'text-amber-500'
+                          )}
+                          onClick={() =>
+                            handleToggleFlag(
+                              item,
+                              'isFeaturedHero',
+                              !item.isFeaturedHero
+                            )
+                          }
+                          title="Pin as Featured Hero"
+                        >
+                          <Star
+                            className={cn(
+                              'h-3.5 w-3.5',
+                              item.isFeaturedHero && 'fill-current'
+                            )}
+                          />
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="h-7 w-7"
+                        onClick={() => openEditMediaModal(item)}
+                        title="Edit"
+                      >
+                        <Edit3 className="h-3.5 w-3.5" />
+                      </Button>
+                      {item.sourceOrigin !== 'audio_hub' && (
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                          onClick={() => handleDeleteItem(item)}
+                          title="Delete"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                </Card>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* ADD / EDIT MULTI-FORMAT MEDIA ASSET MODAL */}
+      <Dialog open={isAddModalOpen} onOpenChange={setIsAddModalOpen}>
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="font-black text-lg flex items-center gap-2">
+              <Sparkles className="h-5 w-5 text-emerald-600" />
+              {editingItemId
+                ? 'Edit Media Asset'
+                : 'Add YouTube Video, Comic, Infographic or Report'}
+            </DialogTitle>
+            <DialogDescription>
+              Store and syndicate any Gemini, NotebookLM, or YouTube asset across social networks, the Public Showcase, and the Leader Share Kit.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  Media Format
+                </Label>
+                <Select
+                  value={draftFormat}
+                  onValueChange={(v) => setDraftFormat(v as MediaFormatType)}
+                >
+                  <SelectTrigger className="text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(Object.keys(FORMAT_META) as MediaFormatType[]).map((k) => (
+                      <SelectItem key={k} value={k} className="text-xs">
+                        {FORMAT_META[k].label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  Target Audience / Sign-Up CTA
+                </Label>
+                <Select
+                  value={draftRole}
+                  onValueChange={(v) => setDraftRole(v as MediaTargetRole)}
+                >
+                  <SelectTrigger className="text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {Object.entries(ROLE_META).map(([k, cfg]) => (
+                      <SelectItem key={k} value={k} className="text-xs">
+                        {cfg.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            {/* YouTube or External Link */}
+            <div className="space-y-1.5">
+              <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                {draftFormat === 'youtube_video' ||
+                draftFormat === 'youtube_short'
+                  ? 'YouTube Video / Short / Playlist URL'
+                  : 'YouTube or External Link (Optional if Uploading File Below)'}
+              </Label>
+              <div className="flex gap-2">
+                <Input
+                  value={draftUrl}
+                  onChange={(e) => setDraftUrl(e.target.value)}
+                  placeholder="https://www.youtube.com/watch?v=... or external link"
+                  className="text-xs"
+                />
+                {(draftUrl.includes('youtube.com') ||
+                  draftUrl.includes('youtu.be')) && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={handleAutoFetchDraftYoutube}
+                    className="shrink-0 text-xs font-bold"
+                  >
+                    Auto-Fill
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            {/* Direct File Upload for Comics, Infographics, Reports, or Audio */}
+            {draftFormat !== 'youtube_video' &&
+              draftFormat !== 'youtube_short' && (
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                    Upload File from PC (`.png`, `.jpg`, `.webp`, `.pdf`, `.mp3`)
+                  </Label>
+                  <input
+                    ref={modalFileRef}
+                    type="file"
+                    accept="image/*,.pdf,audio/*"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (!f) return;
+                      setDraftFile(f);
+                      if (!draftTitle.trim()) {
+                        setDraftTitle(
+                          f.name
+                            .replace(/\.[^/.]+$/, '')
+                            .replace(/[-_]+/g, ' ')
+                            .trim()
+                        );
+                      }
+                    }}
+                    className="hidden"
+                  />
+                  <div
+                    onClick={() => modalFileRef.current?.click()}
+                    className="p-4 rounded-xl border-2 border-dashed border-emerald-500/40 bg-emerald-500/5 hover:border-emerald-500 cursor-pointer text-center space-y-1"
+                  >
+                    <Upload className="h-5 w-5 mx-auto text-emerald-600" />
+                    {draftFile ? (
+                      <p className="text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                        Selected: {draftFile.name} (
+                        {(draftFile.size / (1024 * 1024)).toFixed(2)} MB)
+                      </p>
+                    ) : (
+                      <p className="text-xs font-bold">
+                        Click to choose your Comic Strip, Infographic, or PDF Briefing Report
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
+
+            <div className="space-y-1.5">
+              <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                Title
+              </Label>
+              <Input
+                value={draftTitle}
+                onChange={(e) => setDraftTitle(e.target.value)}
+                placeholder="e.g. How a Town Council & 20 Shops Fund Their Own Digital High Street"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                Summary / Key Takeaways (Used in Social Posts &amp; Showcase Cards)
+              </Label>
+              <Textarea
+                value={draftDescription}
+                onChange={(e) => setDraftDescription(e.target.value)}
+                rows={4}
+                placeholder="Brief summary of what viewers will learn..."
+              />
+            </div>
+
+            <div className="p-3 rounded-xl bg-muted/40 border space-y-2.5">
+              <label className="flex items-center justify-between cursor-pointer">
+                <span className="text-xs font-bold">
+                  🌐 Feature on Public `/showcase` Page
+                </span>
+                <Switch
+                  checked={draftShowShowcase}
+                  onCheckedChange={setDraftShowShowcase}
+                />
+              </label>
+              <label className="flex items-center justify-between cursor-pointer pt-2 border-t">
+                <span className="text-xs font-bold">
+                  👑 Include in Community Leader Back-Office Share Kit
+                </span>
+                <Switch
+                  checked={draftShareLeaders}
+                  onCheckedChange={setDraftShareLeaders}
+                />
+              </label>
+              <label className="flex items-center justify-between cursor-pointer pt-2 border-t">
+                <span className="text-xs font-bold">
+                  ⭐ Pin as Featured Hero Video / Asset
+                </span>
+                <Switch
+                  checked={draftFeaturedHero}
+                  onCheckedChange={setDraftFeaturedHero}
+                />
+              </label>
+            </div>
+
+            {isSavingDraft && draftUploadProgress > 0 && (
+              <div className="space-y-1">
+                <Progress value={draftUploadProgress} className="h-2" />
+              </div>
+            )}
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsAddModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={handleSaveMediaModal}
+              disabled={isSavingDraft || !draftTitle.trim()}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+            >
+              {isSavingDraft && (
+                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+              )}
+              Save to Media Vault
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* QR CODE DOWNLOAD MODAL */}
+      <Dialog open={qrModalOpen} onOpenChange={setQrModalOpen}>
+        <DialogContent className="max-w-md text-center">
+          <DialogHeader>
+            <DialogTitle className="font-black text-lg flex items-center justify-center gap-2">
+              <QrCode className="h-5 w-5 text-primary" />
+              Scan to Watch / View QR Code
+            </DialogTitle>
+            <DialogDescription className="text-center">
+              Drop this QR code onto printed posters, flyers, or council handouts to send people straight to your YouTube video or media asset.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="py-3 flex flex-col items-center space-y-3">
+            {qrDataUrl && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={qrDataUrl}
+                alt={qrTargetTitle}
+                className="w-56 h-56 rounded-2xl border shadow-sm bg-white p-2"
+              />
+            )}
+            <p className="text-xs font-bold line-clamp-2 px-4">{qrTargetTitle}</p>
+            <p className="text-[11px] font-mono text-muted-foreground break-all px-4">
+              {qrTargetUrl}
+            </p>
+          </div>
+
+          <DialogFooter className="flex sm:justify-center gap-2">
+            <Button variant="outline" onClick={() => setQrModalOpen(false)}>
+              Close
+            </Button>
+            {qrDataUrl && (
+              <a
+                href={qrDataUrl}
+                download={`CommunityHub_QR_${qrTargetTitle
+                  .replace(/[^a-zA-Z0-9]+/g, '_')
+                  .slice(0, 40)}.png`}
+              >
+                <Button className="font-bold gap-1.5">
+                  <Download className="h-4 w-4" /> Download PNG QR
+                </Button>
+              </a>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

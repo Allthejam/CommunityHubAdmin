@@ -126,7 +126,7 @@ const mainAdminMenuItems = [
       { href: '/admin/marketing/manuals', label: 'Instruction Manuals', icon: BookOpen },
       { href: '/admin/marketing/gallery', label: 'Image Gallery', icon: GalleryHorizontal },
       { href: '/admin/audio-hub', label: 'Audio Hub', icon: Mic },
-      { href: '/admin/marketing/video-studio', label: 'Video Studio', icon: Video },
+      { href: '/admin/marketing/video-studio', label: 'YouTube & Media Hub', icon: Video },
       { href: '/admin/marketing/qr-posters', label: 'QR, Posters & Social Ads', icon: QrCode },
       { href: '/admin/platform-overview', label: 'Platform Overview', icon: Presentation },
       { href: '/admin/careers', label: 'Careers Board', icon: Briefcase },

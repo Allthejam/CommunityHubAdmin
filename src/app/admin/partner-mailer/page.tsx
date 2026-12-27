@@ -766,6 +766,44 @@ export default function PartnerGroupMailerPage() {
     return () => unsub();
   }, [db, canUsePartnerMailer]);
 
+  // Accept 1-Click Media / YouTube / Audio Prefill from YouTube & Media Hub or Audio Hub
+  React.useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const raw = sessionStorage.getItem('partnerMailerMediaPrefill');
+    if (!raw) return;
+    sessionStorage.removeItem('partnerMailerMediaPrefill');
+    try {
+      const parsed = JSON.parse(raw);
+      setActivePresetId('custom');
+      setTheme('modern');
+      if (parsed.badgeLabel) setBadgeLabel(String(parsed.badgeLabel));
+      if (parsed.subject) setSubject(String(parsed.subject));
+      if (parsed.body) setMessageBody(String(parsed.body));
+      if (parsed.ctaLabel) setCtaLabel(String(parsed.ctaLabel));
+      if (parsed.ctaUrl) {
+        setCtaMode('custom');
+        setCustomCtaUrl(String(parsed.ctaUrl));
+      }
+      if (Array.isArray(parsed.groups) && parsed.groups.length > 0) {
+        setSelectedGroups(parsed.groups as PartnerGroupKey[]);
+      }
+      if (parsed.heroImageUrl && String(parsed.heroImageUrl).startsWith('http')) {
+        setHeroAsset({
+          id: `media-prefill-${Date.now()}`,
+          url: String(parsed.heroImageUrl),
+          label: String(parsed.subject || 'Featured Media Preview'),
+          source: 'YouTube & Media Hub',
+        });
+      }
+      toast({
+        title: 'Media Loaded into Partner Mailer!',
+        description: 'Review recipients and message below, then send or test.',
+      });
+    } catch (err) {
+      console.warn('Could not parse partnerMailerMediaPrefill:', err);
+    }
+  }, [toast]);
+
   // Group counts
   const groupCounts = React.useMemo(() => {
     const counts: Record<PartnerGroupKey, number> = {
