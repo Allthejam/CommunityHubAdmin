@@ -842,25 +842,20 @@ function buildDefaultSocialCopy(params: {
 }
 
 /**
- * Extracts a clean, punchy 2-sentence narrative summary from the Primary Post Copy
- * so the additive Spotlight Banner on A3/A4/A5 posters stays punchy alongside the Original Headline, Subtitle, Bullets & Photo Strip.
+ * Formats the full Primary Post Copy for the Poster Spotlight Box,
+ * preserving all paragraphs, ✅ checklist bullets, and call-to-action lines
+ * without any character slicing or "..." truncation.
  */
-function formatAdditiveSpotlightExcerpt(rawBody: string, signupUrl: string): string {
-  const withoutUrl = rawBody
+function formatFullPosterSpotlightCopy(rawBody: string, fallbackSignupUrl: string): string {
+  const cleaned = (rawBody || '')
+    .replace(/\r\n/g, '\n')
     .split('\n')
-    .filter((line) => {
-      const t = line.trim();
-      if (!t) return false;
-      if (t.includes('http://') || t.includes('https://') || t.includes('my-community-hub.co.uk')) return false;
-      if (t.startsWith('👇') || t.startsWith('👉') || t.startsWith('📲')) return false;
-      return true;
-    })
-    .join(' ')
-    .replace(/\s+/g, ' ')
+    .map((line) => line.trimEnd())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
     .trim();
 
-  if (!withoutUrl) return signupUrl;
-  return withoutUrl.length > 260 ? `${withoutUrl.slice(0, 257)}...` : withoutUrl;
+  return cleaned || fallbackSignupUrl;
 }
 
 export interface QRPosterStudioProps {
@@ -1202,10 +1197,17 @@ export function QRPosterStudio({
           ? '#f2faf7'
           : '#FFFFFF';
 
+      const rect = node.getBoundingClientRect();
+      const widthScale = activeSizePreset.exportWidth / Math.max(1, rect.width);
+      const dynamicExportHeight = Math.max(
+        activeSizePreset.exportHeight,
+        Math.round(rect.height * widthScale)
+      );
+
       const pngDataUrl = await toPng(node, {
         cacheBust: true,
         canvasWidth: activeSizePreset.exportWidth,
-        canvasHeight: activeSizePreset.exportHeight,
+        canvasHeight: dynamicExportHeight,
         pixelRatio: 1,
         backgroundColor: bgHex,
       });
@@ -1425,10 +1427,15 @@ export function QRPosterStudio({
 
   const directPosterSignupUrl = buildSignupUrl(activeAccountConfig);
   const shortReadableSignupUrl = directPosterSignupUrl.replace(/^https?:\/\/(www\.)?/, '');
-  const spotlightExcerpt = React.useMemo(
-    () => formatAdditiveSpotlightExcerpt(socialAdBody, directPosterSignupUrl),
+  const spotlightFullCopy = React.useMemo(
+    () => formatFullPosterSpotlightCopy(socialAdBody, directPosterSignupUrl),
     [socialAdBody, directPosterSignupUrl]
   );
+  const spotlightAlreadyContainsUrl = React.useMemo(
+    () => /https?:\/\/|my-community-hub\.co\.uk/i.test(spotlightFullCopy),
+    [spotlightFullCopy]
+  );
+  const isLongSpotlightCopy = spotlightFullCopy.length > 480 || spotlightFullCopy.split('\n').length > 10;
 
   // Dynamic Hero height calculation based on how many additive sections are enabled on portrait sheets
   const extraLayersCount =
@@ -1437,18 +1444,24 @@ export function QRPosterStudio({
 
   const portraitHeroHeight = isTallStory
     ? extraLayersCount === 2
-      ? 'h-[175px]'
+      ? 'h-[150px]'
+      : includeAdCopyOnPoster
+      ? 'h-[180px]'
       : extraLayersCount === 1
       ? 'h-[210px]'
       : 'h-[255px]'
     : isSquare
-    ? extraLayersCount >= 1
+    ? includeAdCopyOnPoster
+      ? 'h-[125px]'
+      : extraLayersCount >= 1
       ? 'h-[155px]'
       : includeQrCode
       ? 'h-[195px]'
       : 'h-[250px]'
     : isA5
     ? extraLayersCount === 2
+      ? 'h-[92px]'
+      : includeAdCopyOnPoster
       ? 'h-[108px]'
       : extraLayersCount === 1
       ? 'h-[128px]'
@@ -1456,8 +1469,12 @@ export function QRPosterStudio({
     : /* A3 & A4 Portrait */
     extraLayersCount === 2
     ? layoutMode === 'multi' && includeQrCode
-      ? 'h-[118px]'
-      : 'h-[138px]'
+      ? 'h-[104px]'
+      : 'h-[118px]'
+    : includeAdCopyOnPoster
+    ? layoutMode === 'multi' && includeQrCode
+      ? 'h-[125px]'
+      : 'h-[144px]'
     : extraLayersCount === 1
     ? layoutMode === 'multi' && includeQrCode
       ? 'h-[140px]'
@@ -2689,8 +2706,8 @@ export function QRPosterStudio({
                 /* PORTRAIT (A3 / A4 / A5 / IG 4:5), SQUARE (1:1), AND TALL STORY (9:16) */
                 <div
                   className={cn(
-                    'relative z-10 flex-1 min-h-0 flex flex-col justify-between overflow-hidden',
-                    isSquare || isA5 ? 'px-5 py-2.5 gap-2' : 'px-6 py-3 gap-2.5'
+                    'relative z-10 flex-1 flex flex-col justify-between',
+                    isSquare || isA5 || includeAdCopyOnPoster ? 'px-5 py-2 gap-1.5' : 'px-6 py-3 gap-2.5'
                   )}
                 >
                   {/* 1. TOP HERO ARTWORK / COLLAGE */}
@@ -2930,20 +2947,20 @@ export function QRPosterStudio({
                     </div>
                   )}
 
-                  {/* 5. ADDITIVE ADVERT HOOK & PRIMARY POST COPY SPOTLIGHT CALLOUT (+ DIRECT LINK!) */}
+                  {/* 5. ADDITIVE ADVERT HOOK & FULL PRIMARY POST COPY SPOTLIGHT CALLOUT */}
                   {includeAdCopyOnPoster && (
                     <div
                       className={cn(
-                        'shrink-0 rounded-xl border-l-4 px-3 py-2 shadow-md',
+                        'shrink-0 rounded-xl border-l-4 px-3.5 py-2.5 shadow-md',
                         isDarkTheme
                           ? 'bg-slate-900/90 border-t border-r border-b border-white/15 text-slate-100'
                           : 'bg-white/95 border-t border-r border-b border-slate-200/90 text-slate-800'
                       )}
                       style={{ borderLeftColor: activeAccountConfig.accentHex }}
                     >
-                      <div className="flex items-center justify-between gap-2 mb-0.5">
+                      <div className="flex items-center justify-between gap-2 mb-1">
                         <div
-                          className="text-[10px] font-black tracking-tight truncate"
+                          className="text-[10.5px] font-black tracking-tight leading-snug"
                           style={{ color: isDarkTheme ? '#6ee7b7' : activeAccountConfig.accentHex }}
                         >
                           ★ {socialAdHeadline}
@@ -2955,38 +2972,42 @@ export function QRPosterStudio({
                           Direct Subscribe Link
                         </span>
                       </div>
-                      <p
-                        className={cn(
-                          'font-medium leading-snug line-clamp-2',
-                          isDarkTheme ? 'text-slate-200' : 'text-slate-700',
-                          isA5 ? 'text-[8.5px]' : 'text-[9.5px]'
-                        )}
-                      >
-                        {spotlightExcerpt}
-                      </p>
                       <div
                         className={cn(
-                          'mt-1 pt-1 border-t flex items-center justify-between gap-2',
-                          isDarkTheme ? 'border-white/10' : 'border-slate-200/80'
+                          'font-medium whitespace-pre-line break-words',
+                          isDarkTheme ? 'text-slate-200' : 'text-slate-700',
+                          isA5 || isSquare || isLongSpotlightCopy
+                            ? 'text-[8.5px] sm:text-[9px] leading-[1.3]'
+                            : 'text-[9.5px] sm:text-[10px] leading-[1.35]'
                         )}
                       >
-                        <span
-                          className={cn(
-                            'text-[8.5px] font-extrabold uppercase tracking-wide',
-                            isDarkTheme ? 'text-amber-300' : 'text-slate-900'
-                          )}
-                        >
-                          Subscribe Direct Online:
-                        </span>
-                        <span
-                          className={cn(
-                            'text-[8.5px] font-mono font-bold truncate',
-                            isDarkTheme ? 'text-emerald-300' : 'text-emerald-800'
-                          )}
-                        >
-                          {shortReadableSignupUrl}
-                        </span>
+                        {spotlightFullCopy}
                       </div>
+                      {!spotlightAlreadyContainsUrl && (
+                        <div
+                          className={cn(
+                            'mt-1.5 pt-1 border-t flex items-center justify-between gap-2',
+                            isDarkTheme ? 'border-white/10' : 'border-slate-200/80'
+                          )}
+                        >
+                          <span
+                            className={cn(
+                              'text-[8.5px] font-extrabold uppercase tracking-wide',
+                              isDarkTheme ? 'text-amber-300' : 'text-slate-900'
+                            )}
+                          >
+                            Subscribe Direct Online:
+                          </span>
+                          <span
+                            className={cn(
+                              'text-[8.5px] font-mono font-bold truncate',
+                              isDarkTheme ? 'text-emerald-300' : 'text-emerald-800'
+                            )}
+                          >
+                            {shortReadableSignupUrl}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
