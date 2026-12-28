@@ -34,11 +34,11 @@ import {
     AlertCircle,
     UserCircle,
     Shield,
-    LogIn
+    LogIn,
+    Sparkles
 } from "lucide-react";
 import { Input } from "./ui/input";
 import { Switch } from "./ui/switch";
-import { DatePicker } from "./ui/date-picker";
 import { Button } from "./ui/button";
 import { cn } from "@/lib/utils";
 import { RichTextEditor } from "./rich-text-editor";
@@ -46,8 +46,10 @@ import Image from 'next/image';
 import { useToast } from "@/hooks/use-toast";
 import { useUser, useFirestore } from "@/firebase";
 import { createPlatformAnnouncementAction, getTargetAudienceCountAction } from "@/lib/actions/announcementActions";
-import { sendEmail } from "@/lib/actions/emailActions";
-import { sendPushNotificationAction } from "@/lib/actions/notificationActions";
+import {
+    dispatchClientAnnouncementDelivery,
+    formatScheduleWindowLabel,
+} from "@/lib/client-announcement-dispatcher";
 import { MultiSelect } from "./ui/multi-select";
 import { CommunitySelector, type CommunitySelection } from "./community-selector";
 import { Badge } from "./ui/badge";
@@ -83,6 +85,11 @@ const userRoles = [
 
 const MASTER_OWNER_EMAIL = 'allan_jamieson@outlook.com';
 
+function toLocalDateTimeInputValue(d: Date): string {
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 export function BroadcastComposer() {
     const { user, isUserLoading: authLoading } = useUser();
     const db = useFirestore();
@@ -103,8 +110,8 @@ export function BroadcastComposer() {
     const [subject, setSubject] = React.useState("");
     const [message, setMessage] = React.useState("");
     const [activateImmediately, setActivateImmediately] = React.useState(true);
-    const [startDate, setStartDate] = React.useState<Date>();
-    const [endDate, setEndDate] = React.useState<Date>();
+    const [startDateTimeStr, setStartDateTimeStr] = React.useState<string>("");
+    const [endDateTimeStr, setEndDateTimeStr] = React.useState<string>("");
     const [image, setImage] = React.useState<string | null>(null);
     const [isCameraOpen, setIsCameraOpen] = React.useState(false);
     const [hasCameraPermission, setHasCameraPermission] = React.useState<boolean | null>(null);
@@ -313,8 +320,8 @@ export function BroadcastComposer() {
         setSubject("");
         setMessage("");
         setActivateImmediately(true);
-        setStartDate(undefined);
-        setEndDate(undefined);
+        setStartDateTimeStr("");
+        setEndDateTimeStr("");
         setImage(null);
         setShowOnLoginPage(false);
         setSendAsEmail(false);
@@ -355,11 +362,48 @@ export function BroadcastComposer() {
             return;
         }
 
+        const isImmediate = activateImmediately || selectedTier === 'emergency';
+        const parsedStart = !isImmediate && startDateTimeStr ? new Date(startDateTimeStr) : null;
+        const parsedEnd = endDateTimeStr ? new Date(endDateTimeStr) : null;
+
+        if (!isImmediate) {
+            if (!parsedStart || Number.isNaN(parsedStart.getTime())) {
+                toast({
+                    title: "Release Date & Time Required",
+                    description: "Please choose the exact date and time you want this scheduled announcement to go live.",
+                    variant: "destructive",
+                });
+                return;
+            }
+            if (parsedStart.getTime() <= Date.now() - 60_000) {
+                toast({
+                    title: "Release Time Is in the Past",
+                    description: "Choose a future release date & time, or switch to Broadcast Immediately.",
+                    variant: "destructive",
+                });
+                return;
+            }
+        }
+
+        if (parsedEnd && !Number.isNaN(parsedEnd.getTime())) {
+            const refStartMs = parsedStart ? parsedStart.getTime() : Date.now();
+            if (parsedEnd.getTime() <= refStartMs) {
+                toast({
+                    title: "Invalid Auto-Archive Time",
+                    description: "The optional End / Auto-Archive date & time must be after the Release time.",
+                    variant: "destructive",
+                });
+                return;
+            }
+        }
+
         setIsSubmitting(true);
-        const isImmediate = activateImmediately || selectedTier === 'urgent' || selectedTier === 'emergency';
         
         try {
             const finalAudience = getPrunedAudience();
+            const scheduleLabel = isImmediate
+                ? formatScheduleWindowLabel(new Date(), parsedEnd)
+                : formatScheduleWindowLabel(parsedStart, parsedEnd);
             
             if (db) {
                 // Direct Client Firestore saving (100% resilient on Firebase App Hosting)
@@ -379,11 +423,10 @@ export function BroadcastComposer() {
                     audience: finalAudience,
                     showOnLoginPage,
                     sendEmail: sendAsEmail,
-                    notificationsDispatched: isImmediate,
-                    ...(isImmediate ? { notificationsDispatchedAt: serverTimestamp() } : {}),
-                    scheduledDates: isImmediate ? new Date().toLocaleDateString() : (startDate && endDate ? `${startDate.toLocaleDateString()} - ${endDate.toLocaleDateString()}` : "Not specified"),
-                    startDate: !isImmediate && startDate ? Timestamp.fromDate(new Date(startDate)) : null,
-                    endDate: !isImmediate && endDate ? Timestamp.fromDate(new Date(endDate)) : null,
+                    notificationsDispatched: false,
+                    scheduledDates: scheduleLabel,
+                    startDate: !isImmediate && parsedStart ? Timestamp.fromDate(parsedStart) : Timestamp.now(),
+                    endDate: parsedEnd && !Number.isNaN(parsedEnd.getTime()) ? Timestamp.fromDate(parsedEnd) : null,
                     scope: 'platform',
                     sentBy: senderIdentity,
                     ownerId: user.uid,
@@ -400,9 +443,9 @@ export function BroadcastComposer() {
                     await addDoc(collection(db, 'audit_log'), {
                         adminId: user.uid,
                         adminName: senderIdentity,
-                        action: isEmergency ? 'emergency_broadcast_dispatched' : 'platform_announcement_created',
+                        action: isEmergency ? 'emergency_broadcast_dispatched' : (isImmediate ? 'platform_announcement_created' : 'platform_announcement_scheduled'),
                         category: 'Broadcasts & Dispatches',
-                        details: `Dispatched ${announcementType} platform broadcast: "${subject}" (Status: ${isImmediate ? 'Live' : 'Scheduled'}, Audience: ${finalAudience.type || 'all'}, Email BCC: ${sendAsEmail ? 'Yes' : 'No'})`,
+                        details: `${isImmediate ? 'Dispatched' : 'Scheduled'} ${announcementType} platform broadcast: "${subject}" (Schedule: ${scheduleLabel}, Audience: ${finalAudience.type || 'all'}, Email BCC: ${sendAsEmail ? 'Yes' : 'No'})`,
                         timestamp: serverTimestamp(),
                         targetObject: {
                             id: newRef.id,
@@ -413,6 +456,7 @@ export function BroadcastComposer() {
                             type: announcementType,
                             severity: announcementSeverity,
                             status: isImmediate ? 'Live' : 'Scheduled',
+                            scheduledDates: scheduleLabel,
                             showOnLoginPage,
                             sendEmail: sendAsEmail,
                             targetNames,
@@ -422,190 +466,35 @@ export function BroadcastComposer() {
                     console.warn("Audit log write notice:", auditErr);
                 }
 
-                let bccSentCount = 0;
-                let emailDispatchError: string | null = null;
-
                 if (isImmediate) {
-                    const priorityPrefix = isEmergency ? '🚨 EMERGENCY: ' : (isUrgent ? '⚠️ URGENT: ' : '');
-                    const displaySubject = `${priorityPrefix}${subject}`;
-
-                    // Resolve targeted users directly via authenticated client Firestore
-                    const usersSnap = await getDocs(collection(db, 'users'));
-                    let targetCommunitySet = new Set<string>();
-                    const audLoc = finalAudience as any;
-
-                    if (finalAudience.type === 'location') {
-                        const audComms: string[] = audLoc.communities || [];
-                        const audRegs: string[] = audLoc.regions || [];
-                        const audStates: string[] = audLoc.states || [];
-                        const audCountries: string[] = audLoc.countries || [];
-
-                        if (audComms.length > 0) {
-                            audComms.forEach((id) => targetCommunitySet.add(id));
-                        } else if (audRegs.length > 0 || audStates.length > 0 || audCountries.length > 0) {
-                            const commsSnap = await getDocs(collection(db, 'communities'));
-                            commsSnap.forEach((cDoc) => {
-                                const c = cDoc.data();
-                                if (
-                                    (audRegs.length > 0 && ((c.regionId && audRegs.includes(c.regionId)) || (c.region && resolvedNames.includes(c.region)))) ||
-                                    (audStates.length > 0 && ((c.stateId && audStates.includes(c.stateId)) || (c.state && resolvedNames.includes(c.state)))) ||
-                                    (audCountries.length > 0 && ((c.countryId && audCountries.includes(c.countryId)) || (c.country && resolvedNames.includes(c.country))))
-                                ) {
-                                    targetCommunitySet.add(cDoc.id);
-                                }
-                            });
-                        }
-                    }
-
-                    const roleTargets = new Set<string>(
-                        finalAudience.type === 'roles' && Array.isArray((finalAudience as any).roles)
-                            ? (finalAudience as any).roles.map((r: string) => r.toLowerCase())
-                            : []
-                    );
-
-                    const recipientIds: string[] = [];
-                    const emailRecipients: { email: string; name?: string }[] = [];
-
-                    usersSnap.forEach((uDoc) => {
-                        const u = uDoc.data();
-                        const uid = uDoc.id;
-                        const rawEmail = typeof u.email === 'string' ? u.email.trim() : '';
-                        const lowerEmail = rawEmail.toLowerCase();
-
-                        // Skip synthetic / demo accounts
-                        if (
-                            u.isDemo === true ||
-                            u.isSeeded === true ||
-                            uid.startsWith('demo_') ||
-                            lowerEmail.endsWith('@example.com') ||
-                            lowerEmail.endsWith('@communityhub.demo')
-                        ) {
-                            return;
-                        }
-
-                        let matched = false;
-                        if (finalAudience.type === 'all') {
-                            matched = true;
-                        } else if (finalAudience.type === 'roles') {
-                            const uRole = String(u.role || '').toLowerCase();
-                            const uAccType = String(u.accountType || '').toLowerCase();
-                            matched = roleTargets.has(uRole) || roleTargets.has(uAccType);
-                        } else if (finalAudience.type === 'location') {
-                            const userComms = [
-                                u.primaryHomeCommunityId,
-                                u.homeCommunityId,
-                                u.communityId,
-                                ...(Array.isArray(u.memberOf) ? u.memberOf : []),
-                            ].filter(Boolean);
-                            matched =
-                                userComms.some((cid: string) => targetCommunitySet.has(cid)) ||
-                                ((audLoc.regions?.length || 0) > 0 && ((u.regionId && audLoc.regions.includes(u.regionId)) || (u.region && resolvedNames.includes(u.region)))) ||
-                                ((audLoc.states?.length || 0) > 0 && ((u.stateId && audLoc.states.includes(u.stateId)) || (u.state && resolvedNames.includes(u.state)))) ||
-                                ((audLoc.countries?.length || 0) > 0 && ((u.countryId && audLoc.countries.includes(u.countryId)) || (u.country && resolvedNames.includes(u.country))));
-                        }
-
-                        if (!matched) return;
-
-                        recipientIds.push(uid);
-
-                        const standardEnabled = u.mailingLists?.standard !== false;
-                        if (rawEmail && rawEmail.includes('@') && (isEmergency || standardEnabled)) {
-                            emailRecipients.push({
-                                email: rawEmail,
-                                name: u.name || u.displayName || '',
-                            });
-                        }
+                    const delivery = await dispatchClientAnnouncementDelivery({
+                        db,
+                        announcementId: newRef.id,
+                        actorId: user.uid,
                     });
 
-                    // 1. Write in-app notifications directly via client Firestore batches
-                    if (recipientIds.length > 0) {
-                        try {
-                            const BATCH_SIZE = 450;
-                            const nowIso = new Date().toISOString();
-                            for (let i = 0; i < recipientIds.length; i += BATCH_SIZE) {
-                                const chunk = recipientIds.slice(i, i + BATCH_SIZE);
-                                const batch = writeBatch(db);
-                                chunk.forEach((recipientId) => {
-                                    const notifRef = doc(collection(db, 'notifications'));
-                                    batch.set(notifRef, {
-                                        recipientId,
-                                        type: 'Platform Announcement',
-                                        subject: displaySubject,
-                                        from: senderIdentity,
-                                        date: nowIso,
-                                        status: 'New',
-                                        relatedId: newRef.id,
-                                    });
-                                });
-                                await batch.commit();
-                            }
-                        } catch (notifErr) {
-                            console.warn("In-app notification batch notice:", notifErr);
-                        }
-
-                        // 2. Best-effort web push dispatch
-                        sendPushNotificationAction({
-                            audience: { type: 'users', value: recipientIds },
-                            notification: {
-                                title: displaySubject,
-                                body: `${senderIdentity}: ${message.replace(/<[^>]*>?/gm, '').substring(0, 100)}...`,
-                                tag: newRef.id,
-                            },
-                        }).catch((pushErr) => console.warn("Push notification notice:", pushErr));
+                    if (delivery.emailError) {
+                        toast({
+                            title: "Broadcast Live — Email Warning",
+                            description: `Announcement is live, but email dispatch reported: ${delivery.emailError}`,
+                            variant: "destructive",
+                        });
+                    } else if (sendAsEmail) {
+                        toast({
+                            title: "Broadcast & Private BCC Emails Dispatched",
+                            description: `Announcement is live and sent privately via BCC to ${delivery.bccSentCount} recipient(s).`,
+                        });
+                    } else {
+                        toast({
+                            title: "Broadcast Live!",
+                            description: `Announcement is live across ${delivery.recipientCount} targeted account(s).`,
+                        });
                     }
-
-                    // 3. Dispatch Brevo emails strictly isolated in BCC
-                    if (sendAsEmail) {
-                        if (emailRecipients.length > 0) {
-                            let brevoConfigOverride: { apiKey?: string; senderEmail?: string; senderName?: string } | undefined;
-                            try {
-                                const brevoSnap = await getDoc(doc(db, 'platform_settings', 'brevo'));
-                                if (brevoSnap.exists()) {
-                                    const bd = brevoSnap.data();
-                                    brevoConfigOverride = {
-                                        apiKey: bd.apiKey,
-                                        senderEmail: bd.senderEmail,
-                                        senderName: bd.senderName || 'Community Hub',
-                                    };
-                                }
-                            } catch (brevoReadErr) {
-                                console.warn("Could not read platform_settings/brevo on client, using server env:", brevoReadErr);
-                            }
-
-                            const emailResult = await sendEmail({
-                                to: [],
-                                bcc: emailRecipients,
-                                forceBcc: true,
-                                subject: displaySubject,
-                                htmlContent: `<h2>${displaySubject}</h2><hr/>${message}`,
-                                brevoConfigOverride,
-                            });
-
-                            if (emailResult.success) {
-                                bccSentCount = emailResult.sentCount ?? emailRecipients.length;
-                                setDoc(doc(db, 'platform_settings', 'brevo'), { lastSentAt: serverTimestamp() }, { merge: true }).catch(() => {});
-                            } else {
-                                emailDispatchError = emailResult.error || 'Brevo email dispatch failed.';
-                            }
-                        } else {
-                            emailDispatchError = 'No eligible user email addresses matched the selected audience.';
-                        }
-                    }
-                }
-
-                if (emailDispatchError) {
-                    toast({
-                        title: "Broadcast Live — Email Warning",
-                        description: `Announcement is live, but email dispatch reported: ${emailDispatchError}`,
-                        variant: "destructive",
-                    });
-                } else if (sendAsEmail && isImmediate) {
-                    toast({
-                        title: "Broadcast & Private BCC Emails Dispatched",
-                        description: `Announcement is live and sent privately via BCC to ${bccSentCount} recipient(s).`,
-                    });
                 } else {
-                    toast({ title: "Broadcast Dispatched", description: isImmediate ? "Announcement is live and active." : "Announcement has been scheduled." });
+                    toast({
+                        title: "Announcement Scheduled!",
+                        description: `"${subject}" is queued in Platform Announcement History and will automatically go live${sendAsEmail ? ' + send private BCC emails' : ''} on ${scheduleLabel.replace(/^Releases\s+/i, '')}.`,
+                    });
                 }
                 resetForm();
             } else {
@@ -621,15 +510,15 @@ export function BroadcastComposer() {
                     audience: finalAudience as any,
                     showOnLoginPage,
                     sendEmail: sendAsEmail,
-                    scheduledDates: isImmediate ? new Date().toLocaleDateString() : (startDate && endDate ? `${startDate.toLocaleDateString()} - ${endDate.toLocaleDateString()}` : "Not specified"),
-                    startDate: !isImmediate ? startDate : null,
-                    endDate: !isImmediate ? endDate : null,
+                    scheduledDates: scheduleLabel,
+                    startDate: !isImmediate ? parsedStart : null,
+                    endDate: parsedEnd,
                     scope: 'platform',
                     sentBy: senderIdentity,
                 });
 
                 if (result.success) {
-                    toast({ title: "Broadcast Dispatched", description: "Announcement is live or scheduled." });
+                    toast({ title: isImmediate ? "Broadcast Dispatched" : "Broadcast Scheduled", description: scheduleLabel });
                     resetForm();
                 } else {
                     throw new Error(result.error);
@@ -888,20 +777,159 @@ export function BroadcastComposer() {
                 </div>
 
                 <div className="space-y-4 pt-4 border-t">
-                    <Label className="font-bold uppercase text-[10px] tracking-widest text-muted-foreground">Scheduling & Placement</Label>
+                    <Label className="font-bold uppercase text-[10px] tracking-widest text-muted-foreground">Scheduling &amp; Placement</Label>
                     <div className="flex flex-col gap-4">
-                        <div className="flex flex-wrap gap-4 items-center">
-                            <div className="flex items-center space-x-2">
-                                <Switch id="activation-mode" checked={activateImmediately} onCheckedChange={setActivateImmediately} />
-                                <Label htmlFor="activation-mode">{activateImmediately ? "Activate Immediately" : "Activate by Date"}</Label>
-                            </div>
-                            {!activateImmediately && selectedTier === 'standard' && (
-                                <div className="flex gap-2 animate-in slide-in-from-top-2">
-                                    <DatePicker date={startDate} setDate={setStartDate} />
-                                    <DatePicker date={endDate} setDate={setEndDate} />
+                        {selectedTier !== 'emergency' ? (
+                            <div className="p-4 rounded-xl border-2 border-primary/20 bg-primary/5 space-y-4">
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                    <div className="space-y-0.5">
+                                        <div className="flex items-center gap-2">
+                                            <Clock className="h-4 w-4 text-primary" />
+                                            <Label htmlFor="activation-mode" className="text-sm font-black cursor-pointer">
+                                                {activateImmediately
+                                                    ? "⚡ Broadcast Immediately Upon Submit"
+                                                    : "🗓️ Schedule Release for Specific Date & Time"}
+                                            </Label>
+                                        </div>
+                                        <p className="text-xs text-muted-foreground">
+                                            {activateImmediately
+                                                ? "Switch off to queue this broadcast in Platform Announcement History for automatic timed release (e.g. Midnight New Year's)."
+                                                : "Automatically switches from Scheduled → Live and dispatches notifications & queued BCC emails at your chosen UK time."}
+                                        </p>
+                                    </div>
+
+                                    <div className="flex items-center gap-2 shrink-0">
+                                        <span className="text-xs font-bold text-muted-foreground">Immediate</span>
+                                        <Switch
+                                            id="activation-mode"
+                                            checked={!activateImmediately}
+                                            onCheckedChange={(scheduleOn) => {
+                                                setActivateImmediately(!scheduleOn);
+                                                if (scheduleOn && !startDateTimeStr) {
+                                                    const oneHour = new Date(Date.now() + 60 * 60 * 1000);
+                                                    setStartDateTimeStr(toLocalDateTimeInputValue(oneHour));
+                                                }
+                                            }}
+                                        />
+                                        <span className={cn("text-xs font-black", !activateImmediately ? "text-primary" : "text-muted-foreground")}>
+                                            Scheduled
+                                        </span>
+                                    </div>
                                 </div>
-                            )}
-                        </div>
+
+                                {!activateImmediately && (
+                                    <div className="space-y-4 pt-3 border-t border-primary/15 animate-in fade-in slide-in-from-top-2">
+                                        {/* Quick Time Presets */}
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
+                                                <Sparkles className="h-3.5 w-3.5 text-amber-500" /> Quick Presets:
+                                            </span>
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                variant="outline"
+                                                className="h-7 text-xs font-bold bg-background"
+                                                onClick={() => {
+                                                    const nextJan1 = new Date(new Date().getFullYear() + 1, 0, 1, 0, 0, 0);
+                                                    const jan3End = new Date(new Date().getFullYear() + 1, 0, 3, 23, 59, 0);
+                                                    setStartDateTimeStr(toLocalDateTimeInputValue(nextJan1));
+                                                    setEndDateTimeStr(toLocalDateTimeInputValue(jan3End));
+                                                }}
+                                            >
+                                                🎆 New Year&apos;s Midnight (1 Jan 00:00)
+                                            </Button>
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                variant="outline"
+                                                className="h-7 text-xs font-bold bg-background"
+                                                onClick={() => {
+                                                    const tmrw = new Date();
+                                                    tmrw.setDate(tmrw.getDate() + 1);
+                                                    tmrw.setHours(8, 0, 0, 0);
+                                                    setStartDateTimeStr(toLocalDateTimeInputValue(tmrw));
+                                                }}
+                                            >
+                                                🌅 Tomorrow 08:00 AM
+                                            </Button>
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                variant="outline"
+                                                className="h-7 text-xs font-bold bg-background"
+                                                onClick={() => {
+                                                    setStartDateTimeStr(toLocalDateTimeInputValue(new Date(Date.now() + 60 * 60 * 1000)));
+                                                }}
+                                            >
+                                                ⏱️ +1 Hour
+                                            </Button>
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                variant="outline"
+                                                className="h-7 text-xs font-bold bg-background"
+                                                onClick={() => {
+                                                    setStartDateTimeStr(toLocalDateTimeInputValue(new Date(Date.now() + 2 * 60 * 1000)));
+                                                }}
+                                            >
+                                                🧪 Test in 2 Mins
+                                            </Button>
+                                        </div>
+
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                            <div className="space-y-1.5">
+                                                <Label htmlFor="release-datetime" className="text-xs font-black uppercase tracking-wider text-primary flex items-center gap-1.5">
+                                                    <Calendar className="h-3.5 w-3.5" />
+                                                    Release Date &amp; Exact Time *
+                                                </Label>
+                                                <Input
+                                                    id="release-datetime"
+                                                    type="datetime-local"
+                                                    value={startDateTimeStr}
+                                                    onChange={(e) => setStartDateTimeStr(e.target.value)}
+                                                    className="bg-background font-mono text-xs h-10"
+                                                />
+                                                <p className="text-[11px] text-muted-foreground">
+                                                    Goes Live + dispatches notifications{sendAsEmail ? ' & BCC emails' : ''} at this time.
+                                                </p>
+                                            </div>
+
+                                            <div className="space-y-1.5">
+                                                <div className="flex items-center justify-between">
+                                                    <Label htmlFor="expiry-datetime" className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                                                        <Clock className="h-3.5 w-3.5" />
+                                                        Auto-Archive Date &amp; Time (Optional)
+                                                    </Label>
+                                                    {endDateTimeStr && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setEndDateTimeStr("")}
+                                                            className="text-[10px] font-bold text-rose-600 hover:underline"
+                                                        >
+                                                            Clear
+                                                        </button>
+                                                    )}
+                                                </div>
+                                                <Input
+                                                    id="expiry-datetime"
+                                                    type="datetime-local"
+                                                    value={endDateTimeStr}
+                                                    onChange={(e) => setEndDateTimeStr(e.target.value)}
+                                                    className="bg-background font-mono text-xs h-10"
+                                                />
+                                                <p className="text-[11px] text-muted-foreground">
+                                                    Leave blank to keep active for 14 days (or archive manually).
+                                                </p>
+                                            </div>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        ) : (
+                            <p className="text-xs font-bold text-destructive">
+                                Emergency broadcasts always deploy immediately without scheduling delay.
+                            </p>
+                        )}
 
                         <div className="flex items-center justify-between p-3 rounded-lg border bg-muted/20 hover:bg-muted/40 transition-colors">
                             <div className="space-y-0.5">
@@ -968,7 +996,15 @@ export function BroadcastComposer() {
                     disabled={isSubmitting || !senderIdentity}
                 >
                     {isSubmitting && <Loader2 className="mr-2 h-5 w-5 animate-spin" />}
-                    {isSubmitting ? "PROCESSING DISPATCH..." : `Deploy ${selectedTier.toUpperCase()} Broadcast`}
+                    {isSubmitting
+                        ? "PROCESSING DISPATCH..."
+                        : !activateImmediately && selectedTier !== 'emergency'
+                        ? `Schedule ${selectedTier.toUpperCase()} Broadcast${
+                              startDateTimeStr
+                                  ? ` (${formatScheduleWindowLabel(new Date(startDateTimeStr), null).replace(/^Releases\s+/i, '')})`
+                                  : ''
+                          }`
+                        : `Deploy ${selectedTier.toUpperCase()} Broadcast Now`}
                 </Button>
             </CardFooter>
         </Card>

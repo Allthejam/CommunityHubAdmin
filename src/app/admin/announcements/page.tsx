@@ -35,10 +35,20 @@ import {
     AlertCircle,
     AlertTriangle,
     LogIn,
+    Calendar,
+    RefreshCw,
+    Mail,
 } from "lucide-react"
-import { collection, query, where, onSnapshot, doc, updateDoc, getDoc } from "firebase/firestore";
+import { collection, query, where, onSnapshot, doc, updateDoc, getDoc, Timestamp } from "firebase/firestore";
 import { useFirestore, useUser } from "@/firebase";
 import { printForensicAuditReport } from "@/lib/utils/printForensicReport";
+import {
+    dispatchClientAnnouncementDelivery,
+    formatScheduleWindowLabel,
+    parseFirestoreTimestampMs,
+    processDueAnnouncementsInAdminClient,
+} from "@/lib/client-announcement-dispatcher";
+import { Label } from "@/components/ui/label";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -89,6 +99,11 @@ import { toggleAnnouncementLoginPageAction } from "@/lib/actions/announcementAct
 
 const announcementTypes: (Announcement['type'] | 'Urgent')[] = ["Standard", "Urgent", "Emergency"];
 const allStatuses: Announcement['status'][] = ["Live", "Scheduled", "Paused", "Archived"];
+
+function toLocalDateTimeInputValue(d: Date): string {
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 
 const GeographicalPath = ({ audience }: { audience: any }) => {
     const db = useFirestore();
@@ -185,10 +200,11 @@ const getTypeBadge = (announcement: Announcement) => {
     return <Badge className={cn(typeStyles[announcement.type])}>{announcement.type}</Badge>;
 };
 
-const AnnouncementRow = React.memo(({ announcement, onPause, onReactivate, onCancel, onView, onToggleLoginPage, isTogglingLogin }: {
+const AnnouncementRow = React.memo(({ announcement, onPause, onReactivate, onReschedule, onCancel, onView, onToggleLoginPage, isTogglingLogin }: {
     announcement: Announcement;
     onPause: (id: string) => void;
     onReactivate: (id: string) => void;
+    onReschedule?: (announcement: Announcement) => void;
     onCancel: (id: string) => void;
     onView: (announcement: Announcement) => void;
     onToggleLoginPage?: (announcement: Announcement, checked: boolean) => void;
@@ -245,7 +261,25 @@ const AnnouncementRow = React.memo(({ announcement, onPause, onReactivate, onCan
                     </span>
                 </div>
             </TableCell>
-            <TableCell className="table-cell" data-label="Scheduled Dates">{announcement.scheduledDates}</TableCell>
+            <TableCell className="table-cell" data-label="Scheduled Dates">
+                <div className="space-y-1">
+                    <div className="text-xs font-semibold">{announcement.scheduledDates}</div>
+                    {isScheduled && (
+                        <div className="flex flex-wrap items-center gap-1">
+                            {(announcement as any).sendEmail && !(announcement as any).notificationsDispatched && (
+                                <Badge variant="outline" className="text-[9px] py-0 h-4 border-amber-500/40 text-amber-700 dark:text-amber-300 bg-amber-500/10">
+                                    <Mail className="h-2.5 w-2.5 mr-1" /> BCC Email Queued
+                                </Badge>
+                            )}
+                            {!(announcement as any).startDate && (
+                                <Badge variant="outline" className="text-[9px] py-0 h-4 border-rose-500/40 text-rose-600">
+                                    Needs Release Time
+                                </Badge>
+                            )}
+                        </div>
+                    )}
+                </div>
+            </TableCell>
             <TableCell className="table-cell" data-label="Sent By">{announcement.sentBy}</TableCell>
             <TableCell className="table-cell text-right" data-label="Actions" onClick={(e) => e.stopPropagation()}>
                 <DropdownMenu>
@@ -263,6 +297,13 @@ const AnnouncementRow = React.memo(({ announcement, onPause, onReactivate, onCan
                         </DropdownMenuItem>
                         
                         {!isArchived && <DropdownMenuSeparator />}
+
+                        {!isArchived && onReschedule && (
+                            <DropdownMenuItem onClick={() => onReschedule(announcement)}>
+                                <Calendar className="mr-2 h-4 w-4 text-primary" />
+                                Edit Schedule (Date &amp; Time)
+                            </DropdownMenuItem>
+                        )}
                         
                         {isLive && (
                             <DropdownMenuItem onClick={() => onPause(announcement.id)}>
@@ -273,8 +314,8 @@ const AnnouncementRow = React.memo(({ announcement, onPause, onReactivate, onCan
 
                         {(isPaused || isScheduled) && !isArchived && (
                             <DropdownMenuItem onClick={() => onReactivate(announcement.id)}>
-                                <PlayCircle className="mr-2 h-4 w-4" />
-                                Reactivate
+                                <PlayCircle className="mr-2 h-4 w-4 text-emerald-600" />
+                                {isScheduled ? "Publish & Dispatch Now" : "Reactivate"}
                             </DropdownMenuItem>
                         )}
 
@@ -378,13 +419,25 @@ export default function AdminAnnouncementsPage() {
     
     const unsubscribe = onSnapshot(q, (querySnapshot) => {
         const platformAnnouncements: Announcement[] = [];
-        querySnapshot.forEach((doc) => {
-            const data = doc.data();
+        querySnapshot.forEach((docSnap) => {
+            const data = docSnap.data();
+            const startMs = parseFirestoreTimestampMs(data.startDate);
+            const endMs = parseFirestoreTimestampMs(data.endDate);
+            const computedSchedule =
+                startMs || endMs
+                    ? formatScheduleWindowLabel(
+                          startMs ? new Date(startMs) : null,
+                          endMs ? new Date(endMs) : null
+                      )
+                    : null;
             
             platformAnnouncements.push({ 
-                id: doc.id,
+                id: docSnap.id,
                 ...data,
-                scheduledDates: data.scheduledDates || (data.startDate && data.endDate ? `${format(data.startDate.toDate(), "PPP")} - ${format(data.endDate.toDate(), "PPP")}` : (data.createdAt ? format(data.createdAt.toDate(), "PPP") : 'N/A')),
+                scheduledDates:
+                    data.scheduledDates && data.scheduledDates !== 'Not specified'
+                        ? data.scheduledDates
+                        : computedSchedule || (data.createdAt?.toDate ? format(data.createdAt.toDate(), "dd MMM yyyy, HH:mm") : 'N/A'),
             } as Announcement);
         });
         setAnnouncements(platformAnnouncements);
@@ -398,20 +451,148 @@ export default function AdminAnnouncementsPage() {
     return () => unsubscribe();
   }, [user, db, toast]);
 
+  // Reschedule modal state
+  const [reschedulingItem, setReschedulingItem] = React.useState<Announcement | null>(null);
+  const [rescheduleStartStr, setRescheduleStartStr] = React.useState("");
+  const [rescheduleEndStr, setRescheduleEndStr] = React.useState("");
+  const [isSavingSchedule, setIsSavingSchedule] = React.useState(false);
+  const [isCheckingQueue, setIsCheckingQueue] = React.useState(false);
+  const isProcessingQueueRef = React.useRef(false);
+
+  const runScheduledQueueCheck = React.useCallback(async (manual = false) => {
+    if (!db || !user || isProcessingQueueRef.current || announcements.length === 0) return;
+    isProcessingQueueRef.current = true;
+    if (manual) setIsCheckingQueue(true);
+    try {
+      const res = await processDueAnnouncementsInAdminClient({
+        db,
+        announcements,
+        actorId: user.uid,
+      });
+      if (res.releasedTitles.length > 0) {
+        toast({
+          title: `Scheduled Broadcast Released!`,
+          description: `Automatically activated & dispatched: ${res.releasedTitles.join(', ')}`,
+        });
+      } else if (manual) {
+        toast({
+          title: "Scheduled Queue Checked",
+          description: "No scheduled announcements are due for release yet.",
+        });
+      }
+    } catch (err) {
+      console.warn("Queue check notice:", err);
+    } finally {
+      isProcessingQueueRef.current = false;
+      if (manual) setIsCheckingQueue(false);
+    }
+  }, [db, user, announcements, toast]);
+
+  // Automatically watch and release due scheduled announcements every 20 seconds while console is open
+  React.useEffect(() => {
+    if (!db || !user) return;
+    const initialTimer = setTimeout(() => {
+      runScheduledQueueCheck(false);
+    }, 1500);
+    const interval = setInterval(() => {
+      runScheduledQueueCheck(false);
+    }, 20_000);
+    return () => {
+      clearTimeout(initialTimer);
+      clearInterval(interval);
+    };
+  }, [db, user, runScheduledQueueCheck]);
+
+  const handleOpenReschedule = React.useCallback((ann: Announcement) => {
+    const sMs = parseFirestoreTimestampMs((ann as any).startDate);
+    const eMs = parseFirestoreTimestampMs((ann as any).endDate);
+    setReschedulingItem(ann);
+    setRescheduleStartStr(
+      sMs ? toLocalDateTimeInputValue(new Date(sMs)) : toLocalDateTimeInputValue(new Date(Date.now() + 60 * 60 * 1000))
+    );
+    setRescheduleEndStr(eMs ? toLocalDateTimeInputValue(new Date(eMs)) : "");
+  }, []);
+
+  const handleSaveReschedule = async () => {
+    if (!db || !user || !reschedulingItem) return;
+    const parsedStart = rescheduleStartStr ? new Date(rescheduleStartStr) : null;
+    const parsedEnd = rescheduleEndStr ? new Date(rescheduleEndStr) : null;
+
+    if (!parsedStart || Number.isNaN(parsedStart.getTime())) {
+      toast({ title: "Release Date & Time Required", variant: "destructive" });
+      return;
+    }
+    if (parsedEnd && !Number.isNaN(parsedEnd.getTime()) && parsedEnd.getTime() <= parsedStart.getTime()) {
+      toast({ title: "End Time Must Be After Release Time", variant: "destructive" });
+      return;
+    }
+
+    setIsSavingSchedule(true);
+    try {
+      const nextStatus: Announcement['status'] =
+        parsedStart.getTime() > Date.now() ? 'Scheduled' : 'Live';
+      const label = formatScheduleWindowLabel(parsedStart, parsedEnd);
+      const prevHistory = Array.isArray(reschedulingItem.history) ? reschedulingItem.history : [];
+
+      await updateDoc(doc(db, 'announcements', reschedulingItem.id), {
+        status: nextStatus,
+        startDate: Timestamp.fromDate(parsedStart),
+        endDate: parsedEnd && !Number.isNaN(parsedEnd.getTime()) ? Timestamp.fromDate(parsedEnd) : null,
+        scheduledDates: label,
+        history: [...prevHistory, { status: nextStatus, actorId: user.uid, timestamp: new Date() }],
+      });
+
+      if (nextStatus === 'Live' && !(reschedulingItem as any).notificationsDispatched) {
+        await dispatchClientAnnouncementDelivery({
+          db,
+          announcementId: reschedulingItem.id,
+          actorId: user.uid,
+        });
+      }
+
+      toast({
+        title: nextStatus === 'Scheduled' ? "Broadcast Rescheduled" : "Broadcast Released Live",
+        description: label,
+      });
+      setReschedulingItem(null);
+    } catch (err: any) {
+      toast({ title: "Failed to Update Schedule", description: err?.message, variant: "destructive" });
+    } finally {
+      setIsSavingSchedule(false);
+    }
+  };
+
   const updateAnnouncementStatus = React.useCallback(async (announcementId: string, status: Announcement['status']) => {
     if (!db || !user) return;
+    const target = announcements.find((a) => a.id === announcementId);
     const announcementRef = doc(db, 'announcements', announcementId);
     try {
+        if (status === 'Live' && target && !(target as any).notificationsDispatched) {
+            const delivery = await dispatchClientAnnouncementDelivery({
+                db,
+                announcementId,
+                actorId: user.uid,
+            });
+            toast({
+                title: "Scheduled Broadcast Published & Dispatched!",
+                description: delivery.bccSentCount > 0
+                    ? `Now Live and sent privately via BCC to ${delivery.bccSentCount} recipient(s).`
+                    : `Now Live across ${delivery.recipientCount} targeted account(s).`,
+            });
+            return;
+        }
+
+        const prevHistory = Array.isArray(target?.history) ? target!.history : [];
         await updateDoc(announcementRef, { 
             status,
-            history: viewingAnnouncement?.history ? [...viewingAnnouncement.history, { status, actorId: user.uid, timestamp: new Date() }] : [{ status, actorId: user.uid, timestamp: new Date() }]
+            history: [...prevHistory, { status, actorId: user.uid, timestamp: new Date() }]
         });
         toast({ title: "Success", description: `Status updated to ${status}.`});
     } catch (error) {
         console.error("Error updating status:", error);
         toast({ title: "Error", description: "Failed to update status.", variant: "destructive"});
     }
-  }, [db, toast, user, viewingAnnouncement]);
+  }, [db, toast, user, announcements]);
   
   const handlePause = React.useCallback((announcementId: string) => updateAnnouncementStatus(announcementId, 'Paused'), [updateAnnouncementStatus]);
   const handleReactivate = React.useCallback((announcementId: string) => updateAnnouncementStatus(announcementId, 'Live'), [updateAnnouncementStatus]);
@@ -671,11 +852,22 @@ export default function AdminAnnouncementsPage() {
 
         <Card className="border-t-4 border-t-primary shadow-sm">
             <CardHeader className="bg-gradient-to-r from-primary/5 via-transparent to-transparent rounded-t-lg">
-                 <div className="flex items-center justify-between">
+                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
                         <CardTitle className="text-lg font-bold">Platform Announcement History</CardTitle>
-                        <CardDescription>View, monitor live engagement, pause, or audit your scheduled and active dispatches.</CardDescription>
+                        <CardDescription>View, monitor live engagement, reschedule release times, or audit your scheduled and active dispatches.</CardDescription>
                     </div>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => runScheduledQueueCheck(true)}
+                        disabled={isCheckingQueue}
+                        className="self-start sm:self-auto font-bold text-xs gap-1.5 border-primary/30"
+                    >
+                        <RefreshCw className={cn("h-3.5 w-3.5 text-primary", isCheckingQueue && "animate-spin")} />
+                        Check &amp; Release Due Queue ({announcementStats.scheduled})
+                    </Button>
                 </div>
                  <div className="flex items-center gap-2 pt-4">
                     <Input
@@ -763,6 +955,7 @@ export default function AdminAnnouncementsPage() {
                                         announcement={announcement}
                                         onPause={handlePause}
                                         onReactivate={handleReactivate}
+                                        onReschedule={handleOpenReschedule}
                                         onCancel={handleCancel}
                                         onView={handleView}
                                         onToggleLoginPage={handleToggleLoginPage}
@@ -1045,6 +1238,100 @@ export default function AdminAnnouncementsPage() {
             </ScrollArea>
             <DialogFooter className="p-6 pt-4 border-t shrink-0 bg-muted/10 no-print">
                 <Button variant="outline" onClick={() => setViewingAnnouncement(null)} className="w-full sm:w-auto font-black uppercase tracking-tighter text-xs h-10 border-2">Close Investigation</Button>
+            </DialogFooter>
+        </DialogContent>
+    </Dialog>
+
+    {/* EDIT SCHEDULE (DATE & TIME) MODAL */}
+    <Dialog open={!!reschedulingItem} onOpenChange={(open) => !open && setReschedulingItem(null)}>
+        <DialogContent className="sm:max-w-lg">
+            <DialogHeader>
+                <DialogTitle className="flex items-center gap-2 font-black text-lg">
+                    <Calendar className="h-5 w-5 text-primary" />
+                    Edit Broadcast Schedule (Date &amp; Time)
+                </DialogTitle>
+                <DialogDescription>
+                    Adjust the automatic UK release date &amp; time or optional auto-archive expiry for &ldquo;{reschedulingItem?.subject}&rdquo;.
+                </DialogDescription>
+            </DialogHeader>
+
+            <div className="space-y-4 py-2">
+                <div className="flex flex-wrap gap-2">
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-7 text-xs font-bold"
+                        onClick={() => {
+                            const nextJan1 = new Date(new Date().getFullYear() + 1, 0, 1, 0, 0, 0);
+                            const jan3End = new Date(new Date().getFullYear() + 1, 0, 3, 23, 59, 0);
+                            setRescheduleStartStr(toLocalDateTimeInputValue(nextJan1));
+                            setRescheduleEndStr(toLocalDateTimeInputValue(jan3End));
+                        }}
+                    >
+                        🎆 New Year&apos;s Midnight (1 Jan 00:00)
+                    </Button>
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-7 text-xs font-bold"
+                        onClick={() => {
+                            setRescheduleStartStr(toLocalDateTimeInputValue(new Date(Date.now() + 2 * 60 * 1000)));
+                        }}
+                    >
+                        🧪 Test in 2 Mins
+                    </Button>
+                </div>
+
+                <div className="space-y-1.5">
+                    <Label className="text-xs font-black uppercase tracking-wider text-primary">
+                        Release Date &amp; Exact Time *
+                    </Label>
+                    <Input
+                        type="datetime-local"
+                        value={rescheduleStartStr}
+                        onChange={(e) => setRescheduleStartStr(e.target.value)}
+                        className="font-mono text-xs"
+                    />
+                </div>
+
+                <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                        <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                            Optional Auto-Archive Date &amp; Time
+                        </Label>
+                        {rescheduleEndStr && (
+                            <button
+                                type="button"
+                                onClick={() => setRescheduleEndStr("")}
+                                className="text-[10px] font-bold text-rose-600 hover:underline"
+                            >
+                                Clear
+                            </button>
+                        )}
+                    </div>
+                    <Input
+                        type="datetime-local"
+                        value={rescheduleEndStr}
+                        onChange={(e) => setRescheduleEndStr(e.target.value)}
+                        className="font-mono text-xs"
+                    />
+                </div>
+            </div>
+
+            <DialogFooter className="gap-2">
+                <Button variant="outline" onClick={() => setReschedulingItem(null)}>
+                    Cancel
+                </Button>
+                <Button
+                    onClick={handleSaveReschedule}
+                    disabled={isSavingSchedule || !rescheduleStartStr}
+                    className="font-bold"
+                >
+                    {isSavingSchedule && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                    Save Schedule
+                </Button>
             </DialogFooter>
         </DialogContent>
     </Dialog>
