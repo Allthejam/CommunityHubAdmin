@@ -20,6 +20,9 @@ import {
   Globe,
   Lock,
   Activity,
+  Copy,
+  Check,
+  ExternalLink,
 } from "lucide-react";
 import Image from "next/image";
 import { useUser, useFirestore, useCollection, useMemoFirebase } from "@/firebase";
@@ -41,9 +44,11 @@ import {
 import { Input } from "@/components/ui/input";
 import { useDebouncedCallback } from "use-debounce";
 import { Badge } from "@/components/ui/badge";
+import { Switch } from "@/components/ui/switch";
 
 const MAX_FILE_SIZE_MB = 10; // Platform assets can be up to 10MB before client compression
 const GALLERY_LIMIT = 500; // Platform library limit
+const PUBLIC_MAIN_SITE = "https://my-community-hub.co.uk";
 
 type GalleryImage = {
   id: string;
@@ -51,8 +56,23 @@ type GalleryImage = {
   path: string;
   description?: string;
   isImported?: boolean;
+  isSearchIndexed?: boolean;
   createdBy?: string;
 };
+
+function buildPublicSeoGalleryUrl(image: GalleryImage): string {
+  const title = getDisplayDescription(image);
+  const base = title
+    .toLowerCase()
+    .replace(/&/g, " and ")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 72) || "platform-feature";
+  const slug = base.startsWith("my-community-hub")
+    ? `${base}.jpg`
+    : `my-community-hub-${base}.jpg`;
+  return `${PUBLIC_MAIN_SITE}/media/gallery/${encodeURIComponent(image.id)}/${slug}`;
+}
 
 /**
  * Formats a clean, readable title from an asset's storage path or existing description
@@ -153,6 +173,7 @@ export default function MarketingGalleryPage() {
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const [imageToDelete, setImageToDelete] = React.useState<GalleryImage | null>(null);
   const [isDeleting, setIsDeleting] = React.useState(false);
+  const [copiedSeoId, setCopiedSeoId] = React.useState<string | null>(null);
 
   // SHARED PLATFORM GALLERY: Point to the global shared collection instead of private user path
   const galleryQuery = useMemoFirebase(() => {
@@ -220,6 +241,7 @@ export default function MarketingGalleryPage() {
                   updatedAt: serverTimestamp(),
                   description: cleanTitle,
                   isImported: false,
+                  isSearchIndexed: true,
               });
 
           } catch (error: any) {
@@ -351,9 +373,13 @@ export default function MarketingGalleryPage() {
                         
                         <Alert className="bg-primary/5 border-primary/20">
                             <Info className="h-4 w-4 text-primary" />
-                            <AlertTitle className="text-xs font-black uppercase tracking-widest">Global Distribution Protocol</AlertTitle>
-                            <AlertDescription className="text-xs leading-relaxed italic">
-                                Any image uploaded or synced here is immediately available in the <strong>Leader Marketing Hub</strong>. Use high-quality, professional photography to represent the platform brand.
+                            <AlertTitle className="text-xs font-black uppercase tracking-widest">Global Distribution &amp; Google Images SEO Indexing Active</AlertTitle>
+                            <AlertDescription className="text-xs leading-relaxed">
+                                Every image with <strong>Google SEO: ON</strong> is automatically published with a descriptive <code>.jpg</code> URL on{' '}
+                                <a href="https://my-community-hub.co.uk/media-gallery" target="_blank" rel="noopener noreferrer" className="font-bold text-primary underline">
+                                  my-community-hub.co.uk/media-gallery
+                                </a>{' '}
+                                and injected into <code>sitemap.xml</code> so Google Images &amp; Bing index your brand visuals automatically. Toggle any item off if you want it internal-only.
                             </AlertDescription>
                         </Alert>
             
@@ -413,9 +439,57 @@ export default function MarketingGalleryPage() {
                                                 className="h-8 text-[10px] font-bold border-0 bg-muted/50 focus-visible:ring-1 focus-visible:ring-primary shadow-none"
                                             />
                                         </div>
-                                        <div className="flex items-center justify-between px-1">
-                                            <p className="text-[8px] font-mono text-muted-foreground uppercase opacity-40 truncate flex-1 mr-2">Path: {image.path}</p>
-                                            <Lock className="h-2.5 w-2.5 text-muted-foreground opacity-20" />
+                                        <div className="flex items-center justify-between px-1 pt-0.5">
+                                            <label className="flex items-center gap-1.5 cursor-pointer" title="Include this image in Google Images, sitemap.xml, and /media-gallery">
+                                                <Switch
+                                                    checked={image.isSearchIndexed !== false}
+                                                    onCheckedChange={async (checked) => {
+                                                        if (!db) return;
+                                                        try {
+                                                            await updateDoc(doc(db, 'platform_marketing_gallery', image.id), {
+                                                                isSearchIndexed: checked,
+                                                                updatedAt: serverTimestamp(),
+                                                            });
+                                                            toast({
+                                                                title: checked ? "Google Images Indexing ON" : "Hidden from Search Engines",
+                                                                description: checked
+                                                                    ? "Published to /media-gallery and sitemap.xml."
+                                                                    : "Kept internal to Leaders & Admin only.",
+                                                            });
+                                                        } catch {
+                                                            toast({ title: "Update failed", variant: "destructive" });
+                                                        }
+                                                    }}
+                                                    className="scale-75"
+                                                />
+                                                <span className="text-[9px] font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                                                    {image.isSearchIndexed !== false ? "Google SEO" : "Internal"}
+                                                </span>
+                                            </label>
+
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    const seoUrl = buildPublicSeoGalleryUrl(image);
+                                                    navigator.clipboard.writeText(seoUrl).then(() => {
+                                                        setCopiedSeoId(image.id);
+                                                        setTimeout(() => setCopiedSeoId(null), 2000);
+                                                        toast({
+                                                            title: "Public SEO Image URL Copied!",
+                                                            description: seoUrl,
+                                                        });
+                                                    });
+                                                }}
+                                                className="inline-flex items-center gap-1 text-[9px] font-bold text-primary hover:underline"
+                                                title="Copy public crawlable .jpg URL"
+                                            >
+                                                {copiedSeoId === image.id ? (
+                                                    <Check className="h-3 w-3 text-emerald-600" />
+                                                ) : (
+                                                    <Copy className="h-3 w-3" />
+                                                )}
+                                                SEO Link
+                                            </button>
                                         </div>
                                     </div>
                                 </div>
