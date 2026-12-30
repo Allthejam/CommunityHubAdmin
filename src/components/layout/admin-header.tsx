@@ -120,7 +120,6 @@ const mainAdminMenuItems = [
     label: 'Marketing',
     icon: Megaphone,
     subItems: [
-      { href: '/admin/partner-mailer', label: 'Partner & Group Mailer', icon: Mail },
       { href: '/admin/marketing', label: 'Content Generation', icon: Sparkles },
       { href: '/admin/market-research', label: 'Market Research', icon: BarChart3 },
       { href: '/admin/marketing/manuals', label: 'Instruction Manuals', icon: BookOpen },
@@ -330,7 +329,10 @@ export default function AdminHeader() {
                     </DropdownMenu>
                     <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="sm" className="justify-start text-xs">
+                            <Button variant="ghost" size="sm" className={cn(
+                                "justify-start text-xs",
+                                visibleAnnouncementMenuItems.some(si => pathname === si.href) && "bg-accent text-accent-foreground"
+                            )}>
                                 <Megaphone className="mr-2 h-4 w-4" />
                                 Announcements
                                 <ChevronDown className="ml-2 h-4 w-4" />
@@ -338,7 +340,7 @@ export default function AdminHeader() {
                         </DropdownMenuTrigger>
                         <DropdownMenuContent>
                             {visibleAnnouncementMenuItems.map(item => (
-                                <DropdownMenuItem key={item.href} asChild>
+                                <DropdownMenuItem key={item.href} asChild className={cn(pathname === item.href && "bg-accent")}>
                                     <Link href={item.href}>
                                         <item.icon className="mr-2 h-4 w-4" />
                                         {item.label}
@@ -349,7 +351,10 @@ export default function AdminHeader() {
                     </DropdownMenu>
                     <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="sm" className="justify-start text-xs">
+                            <Button variant="ghost" size="sm" className={cn(
+                                "justify-start text-xs",
+                                settingsMenuItems.some(si => pathname === si.href) && "bg-accent text-accent-foreground"
+                            )}>
                                 <Settings className="mr-2 h-4 w-4" />
                                 Settings
                                 <ChevronDown className="ml-2 h-4 w-4" />
@@ -357,7 +362,7 @@ export default function AdminHeader() {
                         </DropdownMenuTrigger>
                         <DropdownMenuContent>
                             {settingsMenuItems.map(item => (
-                                <DropdownMenuItem key={item.href} asChild>
+                                <DropdownMenuItem key={item.href} asChild className={cn(pathname === item.href && "bg-accent")}>
                                     <Link href={item.href}>
                                         <item.icon className="mr-2 h-4 w-4" />
                                         {item.label}

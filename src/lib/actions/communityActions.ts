@@ -446,17 +446,23 @@ export async function runGetAllRegionalNetworks(): Promise<{ success: boolean; d
     try {
         const { firestore } = initializeAdminApp();
         
-        // 1. Fetch from 'users' with accountType == 'regional'
-        const usersPromise = firestore.collection('users').where('accountType', '==', 'regional').get();
+        // 1. Fetch from 'users' across accountType == 'regional' AND permissions.isRegionalNetwork == true
+        const usersByTypePromise = firestore.collection('users').where('accountType', '==', 'regional').get();
+        const usersByPermPromise = firestore.collection('users').where('permissions.isRegionalNetwork', '==', true).get().catch(() => null);
         // 2. Also check if there is a 'regional_networks' collection
         const regColPromise = firestore.collection('regional_networks').get().catch(() => null);
 
-        const [userSnap, regColSnap] = await Promise.all([usersPromise, regColPromise]);
+        const [userSnap, permSnap, regColSnap] = await Promise.all([usersByTypePromise, usersByPermPromise, regColPromise]);
 
         const networks: PublicRegionalNetworkData[] = [];
         const seenIds = new Set<string>();
 
-        userSnap.docs.forEach(doc => {
+        const combinedUserDocs = [
+            ...userSnap.docs,
+            ...(permSnap ? permSnap.docs : []),
+        ];
+
+        combinedUserDocs.forEach(doc => {
             const data = doc.data();
             const rawBoundary = data.regionalBoundary || data.boundary || data.boundaries || data.geoBoundary || data.geoJson || data.geometry;
             if (rawBoundary) {
@@ -471,14 +477,14 @@ export async function runGetAllRegionalNetworks(): Promise<{ success: boolean; d
                     seenIds.add(doc.id);
                     networks.push({
                         id: doc.id,
-                        name: data.organizationName || data.businessName || data.displayName || data.name || 'Regional Authority Network',
-                        region: data.region || data.state || '',
+                        name: data.regionalNetworkName || data.organizationName || data.authorityName || data.businessName || data.displayName || data.name || 'Regional Authority Network',
+                        region: data.region || data.state || 'United Kingdom',
                         state: data.state || '',
                         country: data.country || 'United Kingdom',
                         boundary: boundaryStr,
-                        isLocked: Boolean(data.isLocked),
+                        isLocked: Boolean(data.regionalBoundaryLocked ?? data.isLocked),
                         type: 'regional',
-                        organizationName: data.organizationName || data.businessName,
+                        organizationName: data.regionalNetworkName || data.organizationName || data.businessName,
                         contactEmail: data.email || data.contactEmail,
                     });
                 }

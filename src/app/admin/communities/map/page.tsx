@@ -96,10 +96,10 @@ export default function CommunityMapPage() {
     try {
       if (db) {
         try {
-          const [communitiesSnapshot, locationsSnapshot, userSnap, regColSnap] = await Promise.all([
+          const [communitiesSnapshot, locationsSnapshot, allUsersSnap, regColSnap] = await Promise.all([
             getDocs(collection(db, 'communities')),
             getDocs(collection(db, 'locations')).catch(() => null),
-            getDocs(query(collection(db, 'users'), where('accountType', '==', 'regional'))).catch(() => null),
+            getDocs(collection(db, 'users')).catch(() => null),
             getDocs(collection(db, 'regional_networks')).catch(() => null),
           ]);
 
@@ -153,9 +153,28 @@ export default function CommunityMapPage() {
           const clientNetworks: PublicRegionalNetworkData[] = [];
           const seenRegIds = new Set<string>();
 
-          if (userSnap) {
-            userSnap.docs.forEach(docSnap => {
+          if (allUsersSnap) {
+            allUsersSnap.docs.forEach(docSnap => {
               const data = docSnap.data();
+              const lowerEmail = String(data.email || '').toLowerCase();
+              if (
+                data.isDemo === true ||
+                data.isSeeded === true ||
+                docSnap.id.startsWith('demo_') ||
+                lowerEmail.endsWith('@example.com') ||
+                lowerEmail.endsWith('@communityhub.demo')
+              ) {
+                return;
+              }
+
+              const isRegionalAccount =
+                String(data.accountType || '').toLowerCase() === 'regional' ||
+                String(data.role || '').toLowerCase() === 'regional' ||
+                data.permissions?.isRegionalNetwork === true ||
+                Boolean(data.regionalBoundary);
+
+              if (!isRegionalAccount) return;
+
               const rawBoundary = data.regionalBoundary || data.boundary || data.boundaries || data.geoBoundary || data.geoJson || data.geometry;
               if (rawBoundary && !seenRegIds.has(docSnap.id)) {
                 const boundaryStr = typeof rawBoundary === 'string'
@@ -165,14 +184,14 @@ export default function CommunityMapPage() {
                   seenRegIds.add(docSnap.id);
                   clientNetworks.push({
                     id: docSnap.id,
-                    name: data.organizationName || data.businessName || data.displayName || data.name || 'Regional Authority Network',
-                    region: data.region || data.state || '',
+                    name: data.regionalNetworkName || data.organizationName || data.authorityName || data.businessName || data.displayName || data.name || 'Regional Authority Network',
+                    region: data.region || data.state || 'United Kingdom',
                     state: data.state || '',
                     country: data.country || 'United Kingdom',
                     boundary: boundaryStr,
-                    isLocked: Boolean(data.isLocked),
+                    isLocked: Boolean(data.regionalBoundaryLocked ?? data.isLocked),
                     type: 'regional',
-                    organizationName: data.organizationName || data.businessName,
+                    organizationName: data.regionalNetworkName || data.organizationName || data.businessName,
                     contactEmail: data.email || data.contactEmail,
                   });
                 }
@@ -401,9 +420,17 @@ export default function CommunityMapPage() {
             const userRef = doc(db, 'users', selectedId);
             const userDoc = await getDoc(userRef);
             if (userDoc.exists()) {
-              await updateDoc(userRef, { isLocked: newLockState, updatedAt: serverTimestamp() });
+              await updateDoc(userRef, {
+                isLocked: newLockState,
+                regionalBoundaryLocked: newLockState,
+                updatedAt: serverTimestamp(),
+              });
             } else {
-              await setDoc(doc(db, 'regional_networks', selectedId), { isLocked: newLockState, updatedAt: serverTimestamp() }, { merge: true });
+              await setDoc(doc(db, 'regional_networks', selectedId), {
+                isLocked: newLockState,
+                regionalBoundaryLocked: newLockState,
+                updatedAt: serverTimestamp(),
+              }, { merge: true });
             }
           } else {
             await updateDoc(doc(db, 'communities', selectedId), { isLocked: newLockState, updatedAt: serverTimestamp() });

@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { MapContainer, TileLayer, GeoJSON, Popup, useMap, FeatureGroup } from 'react-leaflet';
+import { MapContainer, TileLayer, GeoJSON, Popup, Tooltip, useMap, FeatureGroup } from 'react-leaflet';
 import { EditControl } from 'react-leaflet-draw';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -223,14 +223,25 @@ export default function CommunityMapView({
             <GeoJSON 
               key={`reg-${reg.id}-${isSelected ? 'selected' : 'unselected'}-${isLocked ? 'locked' : 'unlocked'}`} 
               data={feature}
+              eventHandlers={{
+                click: () => onSelectJurisdiction?.(reg.id, 'regional'),
+              }}
               style={{
-                color: isSelected ? '#4f46e5' : '#6366f1',
-                weight: isSelected ? 4 : 2.5,
-                fillOpacity: isSelected ? 0.22 : 0.08,
+                color: isSelected ? '#4338ca' : '#4f46e5',
+                weight: isSelected ? 4 : 3,
+                opacity: 0.9,
+                fillOpacity: isSelected ? 0.24 : 0.12,
                 fillColor: isSelected ? '#6366f1' : '#818cf8',
                 dashArray: isSelected ? '' : '8, 6'
               }}
             >
+              <Tooltip sticky direction="center">
+                <div className="text-xs">
+                  <div className="font-bold text-indigo-700">🛡️ Regional Network</div>
+                  <div className="font-semibold">{reg.name}</div>
+                  {reg.region && <div className="text-[10px] opacity-80">{reg.region}</div>}
+                </div>
+              </Tooltip>
               <Popup>
                 <div className="p-1 min-w-[200px]">
                   <div className="flex items-center gap-1.5 text-[11px] font-bold text-indigo-600 dark:text-indigo-400 uppercase tracking-wider mb-1">
@@ -349,22 +360,40 @@ export default function CommunityMapView({
   );
 }
 
-// Helper to ensure GeoJSON is treated as a Feature
-function geoJsonDataToFeature(data: any) {
+// Helper to ensure GeoJSON is treated as a valid GeoJSON Feature or FeatureCollection
+function geoJsonDataToFeature(data: any): any {
     if (!data) return null;
+    if (Array.isArray(data)) {
+        const features = data
+            .map((item) => geoJsonDataToFeature(item))
+            .filter(Boolean);
+        return features.length > 0
+            ? { type: 'FeatureCollection', features }
+            : null;
+    }
     if (data.type === 'Feature') return data;
     if (data.type === 'FeatureCollection') return data;
-    if (data.type === 'Polygon' || data.type === 'MultiPolygon') {
+    if (Array.isArray(data.features)) {
+        return { type: 'FeatureCollection', features: data.features };
+    }
+    if (
+        data.type === 'Polygon' ||
+        data.type === 'MultiPolygon' ||
+        data.type === 'GeometryCollection'
+    ) {
         return {
             type: 'Feature',
             properties: {},
             geometry: data
         };
     }
-    return {
-        type: 'Feature',
-        properties: {},
-        geometry: data.geometry || data
-    };
+    if (data.geometry) {
+        return {
+            type: 'Feature',
+            properties: data.properties || {},
+            geometry: data.geometry
+        };
+    }
+    return null;
 }
 
