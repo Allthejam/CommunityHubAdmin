@@ -998,6 +998,31 @@ export default function ManageUsersPage() {
     };
     
    const handleUpdateStatus = async (memberId: string, newStatus: MemberStatus) => {
+        if (db) {
+            try {
+                const payload: Record<string, any> = {
+                    status: newStatus,
+                    updatedAt: new Date(),
+                };
+                // Automatically freeze broadcast powers when placing an account under investigation or suspension
+                if (newStatus === 'under investigation' || newStatus === 'suspended') {
+                    payload['permissions.hasBroadcastAccess'] = false;
+                }
+                await updateDoc(doc(db, 'users', memberId), payload);
+                toast({
+                    title: "Status Updated",
+                    description: `Member status set to "${newStatus}"${
+                        newStatus === 'under investigation' || newStatus === 'suspended'
+                            ? ' (broadcast access paused).'
+                            : '.'
+                    }`,
+                });
+                return;
+            } catch (clientError) {
+                console.warn("[Manage Users] Client status update notice, trying server fallback:", clientError);
+            }
+        }
+
         try {
             const result = await updateMemberStatusAction({ memberId, newStatus });
             if (result.success) {
@@ -1006,18 +1031,7 @@ export default function ManageUsersPage() {
             }
             throw new Error(result.error);
         } catch (serverError: any) {
-            console.warn("[Manage Users] Server status update failed, executing client fallback:", serverError);
-            try {
-                if (!db) throw serverError;
-                await updateDoc(doc(db, 'users', memberId), {
-                    status: newStatus,
-                    updatedAt: new Date()
-                });
-                toast({ title: "Status Updated", description: `Member status has been set to ${newStatus}.` });
-            } catch (fallbackError: any) {
-                console.error("[Manage Users] Client fallback failed:", fallbackError);
-                toast({ title: "Error", description: serverError.message || fallbackError.message || "Failed to update member status.", variant: 'destructive' });
-            }
+            toast({ title: "Error", description: serverError.message || "Failed to update member status.", variant: 'destructive' });
         }
     };
 

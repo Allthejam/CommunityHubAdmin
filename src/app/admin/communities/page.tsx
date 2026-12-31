@@ -43,7 +43,7 @@ import {
     Tag,
     Building2,
 } from "lucide-react"
-import { collection, query, onSnapshot, serverTimestamp, doc, getDocs, where, limit, writeBatch, getDoc, updateDoc, addDoc, arrayUnion, increment } from "firebase/firestore";
+import { collection, query, onSnapshot, serverTimestamp, doc, getDocs, where, limit, writeBatch, getDoc, updateDoc, addDoc, arrayUnion, increment, deleteField } from "firebase/firestore";
 import { useToast } from "@/hooks/use-toast";
 
 import { Button } from "@/components/ui/button";
@@ -1819,10 +1819,244 @@ function ManageCommunitiesTable() {
 
     // Calculate details for the Audit Snapshot
     const communityLeader = viewingCommunityDetails ? allUsers.find(u => {
-        if (u.role === 'president' && u.homeCommunityId === viewingCommunityDetails.id) return true;
-        if (u.communityRoles?.[viewingCommunityDetails.id]?.role === 'president') return true;
+        const r = String(u.role || '').toLowerCase();
+        const cRole = String(u.communityRoles?.[viewingCommunityDetails.id]?.role || '').toLowerCase();
+        if (['president', 'leader'].includes(cRole)) return true;
+        if (
+            ['president', 'leader'].includes(r) &&
+            (u.homeCommunityId === viewingCommunityDetails.id ||
+             (u as any).primaryHomeCommunityId === viewingCommunityDetails.id ||
+             (u as any).communityId === viewingCommunityDetails.id)
+        ) {
+            return true;
+        }
         return false;
     }) : null;
+
+    // Leadership Dispute, Pause, Co-Governance & Handover Modal State
+    const [isDisputeModalOpen, setIsDisputeModalOpen] = React.useState(false);
+    const [disputeActionMode, setDisputeActionMode] = React.useState<
+        'pause_investigate' | 'restore_active' | 'co_governance' | 'swap_leader' | 'revoke_to_personal'
+    >('pause_investigate');
+    const [disputeReplacementUid, setDisputeReplacementUid] = React.useState('');
+    const [disputeUserSearch, setDisputeUserSearch] = React.useState('');
+    const [disputeCaseNotes, setDisputeCaseNotes] = React.useState('');
+    const [isExecutingDisputeAction, setIsExecutingDisputeAction] = React.useState(false);
+
+    const handleExecuteLeadershipResolution = async () => {
+        if (!db || !viewingCommunityDetails) return;
+        if (!disputeCaseNotes.trim()) {
+            toast({
+                title: "Investigator Case Notes Required",
+                description: "Enter a brief case reference or investigation summary for the permanent Forensic Audit Log.",
+                variant: "destructive",
+            });
+            return;
+        }
+        if (
+            (disputeActionMode === 'co_governance' || disputeActionMode === 'swap_leader') &&
+            !disputeReplacementUid
+        ) {
+            toast({
+                title: "Select Incoming User / Council Representative",
+                description: "Choose the verified incoming user account from the member directory.",
+                variant: "destructive",
+            });
+            return;
+        }
+
+        setIsExecutingDisputeAction(true);
+        const commId = viewingCommunityDetails.id;
+        const commName = viewingCommunityDetails.name;
+        const commRef = doc(db, 'communities', commId);
+        const incomingUser = allUsers.find((u) => u.id === disputeReplacementUid);
+
+        try {
+            const batch = writeBatch(db);
+            const nowIso = new Date().toISOString();
+
+            if (disputeActionMode === 'pause_investigate') {
+                batch.update(commRef, {
+                    status: 'under investigation',
+                    investigationStartedAt: serverTimestamp(),
+                    investigationNotes: disputeCaseNotes.trim(),
+                    updatedAt: serverTimestamp(),
+                });
+                if (communityLeader) {
+                    batch.update(doc(db, 'users', communityLeader.id), {
+                        status: 'under investigation',
+                        'permissions.hasBroadcastAccess': false,
+                        updatedAt: serverTimestamp(),
+                    });
+                    batch.set(doc(collection(db, 'notifications')), {
+                        recipientId: communityLeader.id,
+                        type: 'Account Update',
+                        subject: `⚠️ Leadership Review In Progress: ${commName}`,
+                        from: 'Platform Investigations Team',
+                        date: nowIso,
+                        status: 'New',
+                    });
+                }
+            } else if (disputeActionMode === 'restore_active') {
+                batch.update(commRef, {
+                    status: 'active',
+                    updatedAt: serverTimestamp(),
+                });
+                if (communityLeader) {
+                    batch.update(doc(db, 'users', communityLeader.id), {
+                        status: 'active',
+                        'permissions.hasBroadcastAccess': true,
+                        'permissions.hasBackOfficeAccess': true,
+                        updatedAt: serverTimestamp(),
+                    });
+                }
+            } else if (disputeActionMode === 'co_governance' && incomingUser) {
+                // Clause 4.2: Keep incumbent Leader & 70% revenue share, grant verified Council official Civic Co-Governance access
+                batch.update(commRef, {
+                    status: 'active',
+                    coGovernanceCouncilUserId: incomingUser.id,
+                    updatedAt: serverTimestamp(),
+                });
+                if (communityLeader) {
+                    batch.update(doc(db, 'users', communityLeader.id), {
+                        status: 'active',
+                        'permissions.hasBroadcastAccess': true,
+                        'permissions.hasBackOfficeAccess': true,
+                        updatedAt: serverTimestamp(),
+                    });
+                }
+                batch.update(doc(db, 'users', incomingUser.id), {
+                    status: 'active',
+                    memberOf: arrayUnion(commId),
+                    [`communityRoles.${commId}`]: {
+                        role: 'vice-president',
+                        title: 'Community Council Representative',
+                    },
+                    'permissions.hasBroadcastAccess': true,
+                    'permissions.hasBackOfficeAccess': true,
+                    updatedAt: serverTimestamp(),
+                });
+                batch.set(doc(collection(db, 'notifications')), {
+                    recipientId: incomingUser.id,
+                    type: 'Account Update',
+                    subject: `🤝 Civic Council Co-Governance Activated for ${commName}`,
+                    from: 'Platform Administration',
+                    date: nowIso,
+                    status: 'New',
+                });
+            } else if (disputeActionMode === 'swap_leader' && incomingUser) {
+                // Demote incumbent Leader cleanly to Personal Resident & appoint verified incoming Leader as President
+                if (communityLeader && communityLeader.id !== incomingUser.id) {
+                    batch.update(doc(db, 'users', communityLeader.id), {
+                        role: 'personal',
+                        title: 'Personal',
+                        accountType: 'personal',
+                        status: 'active',
+                        [`communityRoles.${commId}`]: deleteField(),
+                        'permissions.hasBackOfficeAccess': false,
+                        'permissions.hasBroadcastAccess': false,
+                        previousLeadershipEndedAt: serverTimestamp(),
+                        previousLeadershipCommunityId: commId,
+                        updatedAt: serverTimestamp(),
+                    });
+                    batch.set(doc(collection(db, 'notifications')), {
+                        recipientId: communityLeader.id,
+                        type: 'Account Update',
+                        subject: `Leadership Transition Completed: ${commName}`,
+                        from: 'Platform Administration',
+                        date: nowIso,
+                        status: 'New',
+                    });
+                }
+
+                batch.update(doc(db, 'users', incomingUser.id), {
+                    role: 'president',
+                    title: 'President',
+                    accountType: 'leader',
+                    status: 'active',
+                    communityId: commId,
+                    homeCommunityId: commId,
+                    primaryHomeCommunityId: commId,
+                    memberOf: arrayUnion(commId),
+                    [`communityRoles.${commId}`]: {
+                        role: 'president',
+                        title: 'President',
+                    },
+                    'permissions.hasBackOfficeAccess': true,
+                    'permissions.hasBroadcastAccess': true,
+                    updatedAt: serverTimestamp(),
+                });
+
+                batch.update(commRef, {
+                    leaderCount: 1,
+                    status: 'active',
+                    updatedAt: serverTimestamp(),
+                });
+
+                batch.set(doc(collection(db, 'notifications')), {
+                    recipientId: incomingUser.id,
+                    type: 'Account Update',
+                    subject: `👑 Appointed Community Leader for ${commName}`,
+                    from: 'Platform Administration',
+                    date: nowIso,
+                    status: 'New',
+                });
+            } else if (disputeActionMode === 'revoke_to_personal' && communityLeader) {
+                batch.update(doc(db, 'users', communityLeader.id), {
+                    role: 'personal',
+                    title: 'Personal',
+                    accountType: 'personal',
+                    status: 'active',
+                    [`communityRoles.${commId}`]: deleteField(),
+                    'permissions.hasBackOfficeAccess': false,
+                    'permissions.hasBroadcastAccess': false,
+                    previousLeadershipEndedAt: serverTimestamp(),
+                    previousLeadershipCommunityId: commId,
+                    updatedAt: serverTimestamp(),
+                });
+                batch.update(commRef, {
+                    leaderCount: 0,
+                    status: 'inactive',
+                    updatedAt: serverTimestamp(),
+                });
+            }
+
+            await batch.commit();
+
+            await logClientAudit({
+                action: `leadership_dispute_${disputeActionMode}`,
+                details: `[${commName}] Executed "${disputeActionMode}" — Incumbent: ${
+                    communityLeader ? `${communityLeader.name} (${communityLeader.email})` : 'None'
+                }${
+                    incomingUser ? ` | Incoming: ${incomingUser.name} (${incomingUser.email})` : ''
+                } | Investigator Notes: ${disputeCaseNotes.trim()}`,
+                targetId: commId,
+                targetName: commName,
+                metadata: {
+                    mode: disputeActionMode,
+                    incumbentLeaderId: communityLeader?.id || null,
+                    incomingUserId: incomingUser?.id || null,
+                    caseNotes: disputeCaseNotes.trim(),
+                },
+            });
+
+            toast({
+                title: "Leadership Resolution Executed & Audited",
+                description: `Completed "${disputeActionMode.replace(/_/g, ' ')}" for ${commName}.`,
+            });
+            setIsDisputeModalOpen(false);
+            setDisputeCaseNotes('');
+            setDisputeReplacementUid('');
+        } catch (err: any) {
+            toast({
+                title: "Action Failed",
+                description: err?.message || "Could not complete leadership action.",
+                variant: "destructive",
+            });
+        } finally {
+            setIsExecutingDisputeAction(false);
+        }
+    };
 
     const membersWithOffenses = viewingCommunityDetails ? allUsers.filter(u => 
         u.homeCommunityId === viewingCommunityDetails.id && u.offenseCount && u.offenseCount > 0
@@ -2448,17 +2682,41 @@ function ManageCommunitiesTable() {
                                         {communityLeader && <Badge className="bg-green-100 text-green-800 text-[10px] uppercase font-bold">President Active</Badge>}
                                     </div>
                                     <Card className="bg-muted/10 border-dashed">
-                                        <CardContent className="p-4 flex items-center gap-4">
-                                            <div className="h-12 w-12 rounded-full bg-primary/5 border-2 border-primary/20 flex items-center justify-center">
-                                                <Crown className={cn("h-6 w-6", communityLeader ? "text-primary" : "text-muted-foreground/30")} />
+                                        <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                                            <div className="flex items-center gap-4">
+                                                <div className="h-12 w-12 rounded-full bg-primary/5 border-2 border-primary/20 flex items-center justify-center shrink-0">
+                                                    <Crown className={cn("h-6 w-6", communityLeader ? "text-primary" : "text-muted-foreground/30")} />
+                                                </div>
+                                                <div>
+                                                    <p className="text-sm font-bold">{communityLeader ? communityLeader.name : 'Leaderless Community'}</p>
+                                                    <p className="text-xs text-muted-foreground">{communityLeader ? communityLeader.email : 'This community is currently managed by platform administrators.'}</p>
+                                                </div>
                                             </div>
-                                            <div className="flex-1">
-                                                <p className="text-sm font-bold">{communityLeader ? communityLeader.name : 'Leaderless Community'}</p>
-                                                <p className="text-xs text-muted-foreground">{communityLeader ? communityLeader.email : 'This community is currently managed by platform administrators.'}</p>
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                {!communityLeader && (
+                                                    <Button size="sm" variant="outline" onClick={() => handleAppointClick(viewingCommunityDetails)}>
+                                                        Appoint Now
+                                                    </Button>
+                                                )}
+                                                <Button
+                                                    size="sm"
+                                                    variant="secondary"
+                                                    className="font-bold text-xs gap-1.5 border border-amber-500/40"
+                                                    onClick={() => {
+                                                        setDisputeActionMode(
+                                                            viewingCommunityDetails.status === 'under investigation'
+                                                                ? 'restore_active'
+                                                                : communityLeader
+                                                                ? 'pause_investigate'
+                                                                : 'swap_leader'
+                                                        );
+                                                        setIsDisputeModalOpen(true);
+                                                    }}
+                                                >
+                                                    <ShieldAlert className="h-3.5 w-3.5 text-amber-600" />
+                                                    Dispute, Pause &amp; Handover
+                                                </Button>
                                             </div>
-                                            {!communityLeader && (
-                                                <Button size="sm" variant="outline" onClick={() => handleAppointClick(viewingCommunityDetails)}>Appoint Now</Button>
-                                            )}
                                         </CardContent>
                                     </Card>
                                 </section>
@@ -2598,6 +2856,117 @@ function ManageCommunitiesTable() {
                         <Button onClick={handleConfirmAppointment} disabled={!selectedUserForAppointment || isAppointing}>
                             {isAppointing && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                             Confirm Appointment & Send Invite
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            {/* LEADERSHIP DISPUTE, PAUSE, CO-GOVERNANCE & HANDOVER CONSOLE */}
+            <Dialog open={isDisputeModalOpen} onOpenChange={setIsDisputeModalOpen}>
+                <DialogContent className="sm:max-w-xl">
+                    <DialogHeader>
+                        <DialogTitle className="flex items-center gap-2 font-black text-lg">
+                            <ShieldAlert className="h-5 w-5 text-amber-600" />
+                            Leadership Dispute, Pause &amp; Handover Console
+                        </DialogTitle>
+                        <DialogDescription>
+                            Execute an audited investigator action for <strong>{viewingCommunityDetails?.name}</strong> (Incumbent: <strong>{communityLeader ? `${communityLeader.name} (${communityLeader.email})` : 'None'}</strong>).
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    <div className="space-y-4 py-2">
+                        <div className="space-y-1.5">
+                            <Label className="text-xs font-black uppercase tracking-wider text-muted-foreground">
+                                1. Select Investigator Action
+                            </Label>
+                            <Select
+                                value={disputeActionMode}
+                                onValueChange={(v) => setDisputeActionMode(v as any)}
+                            >
+                                <SelectTrigger className="text-xs font-bold">
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="pause_investigate" className="text-xs">
+                                        🟠 Pause &amp; Place Under Investigation (Freeze Leader Broadcasts)
+                                    </SelectItem>
+                                    <SelectItem value="co_governance" className="text-xs">
+                                        🤝 Co-Governance (Keep Leader 70% Share + Grant Council Civic Access)
+                                    </SelectItem>
+                                    <SelectItem value="swap_leader" className="text-xs">
+                                        🔄 Official Leader Swap (Demote Incumbent → Personal &amp; Appoint New Leader)
+                                    </SelectItem>
+                                    <SelectItem value="revoke_to_personal" className="text-xs">
+                                        🔻 Revoke Leadership Only (Revert Incumbent → Personal, Hub Leaderless)
+                                    </SelectItem>
+                                    <SelectItem value="restore_active" className="text-xs">
+                                        ✅ Clear Investigation &amp; Restore Active Leadership
+                                    </SelectItem>
+                                </SelectContent>
+                            </Select>
+                        </div>
+
+                        {(disputeActionMode === 'co_governance' || disputeActionMode === 'swap_leader') && (
+                            <div className="space-y-1.5">
+                                <Label className="text-xs font-black uppercase tracking-wider text-muted-foreground">
+                                    2. Select Verified Incoming {disputeActionMode === 'co_governance' ? 'Community Council Representative' : 'Community Leader'}
+                                </Label>
+                                <Input
+                                    placeholder="Filter member directory by name or email..."
+                                    value={disputeUserSearch}
+                                    onChange={(e) => setDisputeUserSearch(e.target.value)}
+                                    className="h-8 text-xs mb-1"
+                                />
+                                <Select value={disputeReplacementUid} onValueChange={setDisputeReplacementUid}>
+                                    <SelectTrigger className="text-xs">
+                                        <SelectValue placeholder="Choose verified account..." />
+                                    </SelectTrigger>
+                                    <SelectContent className="max-h-60">
+                                        {allUsers
+                                            .filter((u) => {
+                                                if (!disputeUserSearch.trim()) return true;
+                                                const q = disputeUserSearch.toLowerCase();
+                                                return (
+                                                    u.name?.toLowerCase().includes(q) ||
+                                                    u.email?.toLowerCase().includes(q)
+                                                );
+                                            })
+                                            .slice(0, 60)
+                                            .map((u) => (
+                                                <SelectItem key={u.id} value={u.id} className="text-xs">
+                                                    {u.name} ({u.email})
+                                                </SelectItem>
+                                            ))}
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                        )}
+
+                        <div className="space-y-1.5">
+                            <Label className="text-xs font-black uppercase tracking-wider text-muted-foreground">
+                                {(disputeActionMode === 'co_governance' || disputeActionMode === 'swap_leader') ? '3.' : '2.'} Investigator Case Reference &amp; Audit Notes *
+                            </Label>
+                            <Textarea
+                                value={disputeCaseNotes}
+                                onChange={(e) => setDisputeCaseNotes(e.target.value)}
+                                rows={3}
+                                placeholder="e.g. Case #LD-2026-04: Verified Parish Council minutes dated 12 Dec; incumbent met 6-month shop threshold — applying Clause 4.2 Co-Governance..."
+                                className="text-xs"
+                            />
+                        </div>
+                    </div>
+
+                    <DialogFooter className="gap-2">
+                        <Button variant="outline" onClick={() => setIsDisputeModalOpen(false)}>
+                            Cancel
+                        </Button>
+                        <Button
+                            onClick={handleExecuteLeadershipResolution}
+                            disabled={isExecutingDisputeAction || !disputeCaseNotes.trim()}
+                            className="font-bold"
+                        >
+                            {isExecutingDisputeAction && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                            Execute &amp; Record in Audit Log
                         </Button>
                     </DialogFooter>
                 </DialogContent>

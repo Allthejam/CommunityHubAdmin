@@ -351,6 +351,15 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    match /platform_sop_manuals/{manualId} {
+      allow read, write: if isAdmin() || isStaff();
+    }
+
+    match /video_resources/{videoId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
     match /partner_dispatches/{dispatchId} {
       allow read: if isSignedIn();
       allow write: if isSignedIn() && (

@@ -12,7 +12,7 @@ import { Label } from '@/components/ui/label';
 import { RichTextEditor } from '@/components/rich-text-editor';
 import { useToast } from '@/hooks/use-toast';
 import { useDoc, useFirestore, useMemoFirebase } from '@/firebase';
-import { doc } from 'firebase/firestore';
+import { doc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { updateLegalDocumentAction } from '@/lib/actions/legalActions';
 import { Textarea } from '@/components/ui/textarea';
 
@@ -55,6 +55,23 @@ export default function EditLegalDocumentPage() {
             return;
         }
         setIsSaving(true);
+        if (db) {
+            try {
+                await updateDoc(doc(db, 'legal_documents', documentId), {
+                    title,
+                    description,
+                    content,
+                    version,
+                    lastUpdated: serverTimestamp(),
+                });
+                toast({ title: 'Document Updated', description: 'Your changes have been saved.' });
+                router.push('/admin/terms-and-conditions');
+                setIsSaving(false);
+                return;
+            } catch (clientErr) {
+                console.warn('Client legal save notice, falling back:', clientErr);
+            }
+        }
         const result = await updateLegalDocumentAction(documentId, { title, description, content, version });
         if (result.success) {
             toast({ title: 'Document Updated', description: 'Your changes have been saved.' });

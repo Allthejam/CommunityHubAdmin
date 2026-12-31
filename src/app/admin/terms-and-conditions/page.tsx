@@ -15,6 +15,8 @@ import {
   Loader2,
   ArrowUpDown,
   RotateCw,
+  ShieldCheck,
+  Sparkles,
 } from "lucide-react";
 import { format } from "date-fns";
 import { useRouter } from "next/navigation";
@@ -32,8 +34,12 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import { useCollection, useFirestore, useMemoFirebase } from "@/firebase";
-import { collection, query, orderBy } from "firebase/firestore";
+import { collection, query, orderBy, doc, setDoc, updateDoc, deleteDoc, serverTimestamp } from "firebase/firestore";
 import { deleteLegalDocumentAction, updateLegalDocumentStatusAction } from "@/lib/actions/legalActions";
+import {
+  COMMUNITY_LEADER_AGREEMENT_V2,
+  FINANCIAL_PAYOUT_TERMS_V2,
+} from "@/lib/legal-agreements-v2";
 import Link from "next/link";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { PaginationControls } from "@/components/ui/pagination";
@@ -140,8 +146,81 @@ export default function TermsAndConditionsPage() {
     
     const documentsQuery = useMemoFirebase(() => db ? query(collection(db, 'legal_documents'), orderBy('lastUpdated', 'desc')) : null, [db]);
     const { data: documents, isLoading } = useCollection<LegalDocument>(documentsQuery);
+    const [isSyncingV2, setIsSyncingV2] = React.useState(false);
+    const autoSyncedRef = React.useRef(false);
+
+    const handleSyncV2LeaderAgreements = React.useCallback(async (silent = false) => {
+        if (!db) return;
+        setIsSyncingV2(true);
+        try {
+            await Promise.all([
+                setDoc(
+                    doc(db, 'legal_documents', COMMUNITY_LEADER_AGREEMENT_V2.id),
+                    {
+                        title: COMMUNITY_LEADER_AGREEMENT_V2.title,
+                        description: COMMUNITY_LEADER_AGREEMENT_V2.description,
+                        version: COMMUNITY_LEADER_AGREEMENT_V2.version,
+                        status: COMMUNITY_LEADER_AGREEMENT_V2.status,
+                        content: COMMUNITY_LEADER_AGREEMENT_V2.content,
+                        lastUpdated: serverTimestamp(),
+                    },
+                    { merge: true }
+                ),
+                setDoc(
+                    doc(db, 'legal_documents', FINANCIAL_PAYOUT_TERMS_V2.id),
+                    {
+                        title: FINANCIAL_PAYOUT_TERMS_V2.title,
+                        description: FINANCIAL_PAYOUT_TERMS_V2.description,
+                        version: FINANCIAL_PAYOUT_TERMS_V2.version,
+                        status: FINANCIAL_PAYOUT_TERMS_V2.status,
+                        content: FINANCIAL_PAYOUT_TERMS_V2.content,
+                        lastUpdated: serverTimestamp(),
+                    },
+                    { merge: true }
+                ),
+            ]);
+            if (!silent) {
+                toast({
+                    title: "Version 2.0 Agreements Published!",
+                    description: "Community Leader Agreement & Financial Payout Terms updated to uncapped 70% share, 14-day setup window, and Council Co-Governance rules.",
+                });
+            }
+        } catch (err: any) {
+            if (!silent) {
+                toast({ title: "Sync Failed", description: err?.message, variant: "destructive" });
+            }
+        } finally {
+            setIsSyncingV2(false);
+        }
+    }, [db, toast]);
+
+    // Auto-upgrade legacy pre-2.0 Leader & Financial agreements on first load so live Firestore reflects 70% & Co-Governance immediately
+    React.useEffect(() => {
+        if (!db || !documents || autoSyncedRef.current) return;
+        const leaderDoc = documents.find((d) => d.id === COMMUNITY_LEADER_AGREEMENT_V2.id);
+        const finDoc = documents.find((d) => d.id === FINANCIAL_PAYOUT_TERMS_V2.id);
+        const needsLeaderUpgrade = !leaderDoc || leaderDoc.version !== '2.0' || leaderDoc.content?.includes('40%');
+        const needsFinUpgrade = !finDoc || finDoc.version !== '2.0' || finDoc.content?.includes('40%');
+
+        if (needsLeaderUpgrade || needsFinUpgrade) {
+            autoSyncedRef.current = true;
+            handleSyncV2LeaderAgreements(false);
+        }
+    }, [db, documents, handleSyncV2LeaderAgreements]);
 
     const handleUpdateStatus = async (id: string, status: LegalDocumentStatus) => {
+        if (db) {
+            try {
+                await updateDoc(doc(db, 'legal_documents', id), {
+                    status,
+                    lastUpdated: serverTimestamp(),
+                });
+                toast({ title: "Status Updated", description: `Document status changed to ${status}.` });
+                return;
+            } catch (clientErr) {
+                console.warn("Client legal status update notice, falling back:", clientErr);
+            }
+        }
         const result = await updateLegalDocumentStatusAction(id, status);
         if (result.success) {
             toast({ title: "Status Updated", description: `Document status changed to ${status}.`});
@@ -152,6 +231,15 @@ export default function TermsAndConditionsPage() {
     
     const handleDelete = async (id: string) => {
         if (!window.confirm('Are you sure you want to permanently delete this document?')) return;
+        if (db) {
+            try {
+                await deleteDoc(doc(db, 'legal_documents', id));
+                toast({ title: "Document Deleted" });
+                return;
+            } catch (clientErr) {
+                console.warn("Client legal delete notice, falling back:", clientErr);
+            }
+        }
         const result = await deleteLegalDocumentAction(id);
          if (result.success) {
             toast({ title: "Document Deleted" });
@@ -173,17 +261,33 @@ export default function TermsAndConditionsPage() {
       </div>
 
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
+        <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
                 <CardTitle>Legal Documents</CardTitle>
                 <CardDescription>A centralized list of all legal documents used across the platform.</CardDescription>
             </div>
-            <Button asChild>
-                <Link href="/admin/terms-and-conditions/create">
-                    <PlusCircle className="mr-2 h-4 w-4"/>
-                    Create New Document
-                </Link>
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+                <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => handleSyncV2LeaderAgreements(false)}
+                    disabled={isSyncingV2}
+                    className="gap-1.5 font-bold border-emerald-500/40 text-emerald-700 dark:text-emerald-300"
+                >
+                    {isSyncingV2 ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                        <ShieldCheck className="h-4 w-4" />
+                    )}
+                    Sync v2.0 70% Leader &amp; Financial T&amp;Cs
+                </Button>
+                <Button asChild>
+                    <Link href="/admin/terms-and-conditions/create">
+                        <PlusCircle className="mr-2 h-4 w-4"/>
+                        Create New Document
+                    </Link>
+                </Button>
+            </div>
         </CardHeader>
         <CardContent>
              <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">

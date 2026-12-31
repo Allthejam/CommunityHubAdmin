@@ -15,6 +15,8 @@ import { RichTextEditor } from '@/components/rich-text-editor';
 import { useToast } from '@/hooks/use-toast';
 import { createLegalDocumentAction } from '@/lib/actions/legalActions';
 import { generateLegalDocumentAction } from '@/ai/flows/generate-legal-document';
+import { useFirestore } from '@/firebase';
+import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -40,6 +42,7 @@ const initialAiState = {
 export default function CreateLegalDocumentPage() {
     const router = useRouter();
     const { toast } = useToast();
+    const firestore = useFirestore();
     const [isSaving, setIsSaving] = React.useState(false);
 
     // State for the AI form
@@ -77,12 +80,31 @@ export default function CreateLegalDocumentPage() {
             return;
         }
         setIsSaving(true);
-        const result = await createLegalDocumentAction({ title, description, content, version });
-        if (result.success) {
-            toast({ title: 'Document Created', description: 'Your new legal document has been saved as a draft.' });
-            router.push('/admin/terms-and-conditions');
-        } else {
-            toast({ title: 'Error', description: result.error, variant: 'destructive' });
+        try {
+            if (firestore) {
+                await addDoc(collection(firestore, 'legal_documents'), {
+                    title,
+                    description,
+                    content,
+                    version,
+                    status: 'Draft',
+                    createdAt: serverTimestamp(),
+                    lastUpdatedAt: serverTimestamp(),
+                });
+                toast({ title: 'Document Created', description: 'Your new legal document has been saved as a draft.' });
+                router.push('/admin/terms-and-conditions');
+                setIsSaving(false);
+                return;
+            }
+            const result = await createLegalDocumentAction({ title, description, content, version });
+            if (result.success) {
+                toast({ title: 'Document Created', description: 'Your new legal document has been saved as a draft.' });
+                router.push('/admin/terms-and-conditions');
+            } else {
+                toast({ title: 'Error', description: result.error, variant: 'destructive' });
+            }
+        } catch (err: any) {
+            toast({ title: 'Error', description: err?.message || 'Failed to save document.', variant: 'destructive' });
         }
         setIsSaving(false);
     };
