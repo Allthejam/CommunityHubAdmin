@@ -985,6 +985,18 @@ export default function ManageUsersPage() {
       }));
   }
   
+  const isLegalInvestigatorUser = React.useMemo(() => {
+    const email = user?.email?.toLowerCase().trim();
+    const role = (userProfile as any)?.role?.toLowerCase?.() || '';
+    return (
+      email === 'allan_jamieson@outlook.com' ||
+      role === 'owner' ||
+      role === 'investigator' ||
+      (userProfile as any)?.permissions?.viewLegalInvestigations === true ||
+      (userProfile as any)?.permissions?.actionLegalInvestigator === true
+    );
+  }, [user, userProfile]);
+
   const handleAppoint = async (userId: string, communityId: string, communityName: string) => {
         const result = await appointCommunityLeaderAction({ userId, communityId, communityName });
         if (result.success) {
@@ -998,6 +1010,15 @@ export default function ManageUsersPage() {
     };
     
    const handleUpdateStatus = async (memberId: string, newStatus: MemberStatus) => {
+        const targetMember = userData.find((u) => u.id === memberId) as any;
+        if (targetMember?.activeLegalCaseId && !isLegalInvestigatorUser) {
+            toast({
+                title: "Locked by Legal Department",
+                description: `This account is under an active Legal Investigation (${targetMember.activeLegalCaseNumber || 'Legal Case'}). Only the assigned Investigator may change its status.`,
+                variant: "destructive",
+            });
+            return;
+        }
         if (db) {
             try {
                 const payload: Record<string, any> = {

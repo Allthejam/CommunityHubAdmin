@@ -97,11 +97,13 @@ const initialPermissions = {
     viewSiteMap: false,
     viewRoadmap: false,
     viewLegal: false,
+    viewLegalInvestigations: false,
     viewDropdowns: false,
     viewLawEnforcement: false,
     viewSettings: false,
 
     // Restricted Actions
+    actionLegalInvestigator: false,
     actionSendPartnerMailer: false,
     actionSetTeamPermissions: false,
     actionViewStaffProfiles: false,
@@ -193,6 +195,7 @@ const permissionGroups = [
             { key: 'viewSiteMap', label: 'Platform Site Map' },
             { key: 'viewRoadmap', label: 'Development Roadmap' },
             { key: 'viewLegal', label: 'Legal Documentation (T&Cs)' },
+            { key: 'viewLegalInvestigations', label: 'Legal Investigations Case Desk' },
             { key: 'viewDropdowns', label: 'Master Dropdown Lists' },
             { key: 'viewLawEnforcement', label: 'Law Enforcement Guidelines' },
             { key: 'viewSettings', label: 'System Settings' },
@@ -202,6 +205,7 @@ const permissionGroups = [
         title: "Restricted Actions",
         icon: Lock,
         permissions: [
+            { key: 'actionLegalInvestigator', label: 'Legal Investigator Authority (Case Decisions & Handovers)' },
             { key: 'actionSendPartnerMailer', label: 'Partner & Group Mailer (Metered Brevo Email)' },
             { key: 'actionSetTeamPermissions', label: 'Edit Staff Permissions' },
             { key: 'actionViewStaffProfiles', label: 'View All Staff Profiles' },
@@ -219,6 +223,7 @@ const permissionGroups = [
 
 const initialPlatformRoles: PlatformRole[] = [
     { name: "Owner", description: "Full platform control and administrative rights." },
+    { name: "Legal Investigator", description: "Legal Dept Investigator — handles escalated leadership disputes, credential verification, and sealed governance case files." },
     { name: "Administrator", description: "General platform management and support." },
     { name: "Support Specialist", description: "Handles user inquiries and community leader vetting." },
     { name: "Moderator", description: "Monitors global content and handles reported issues." },
@@ -552,7 +557,8 @@ function PlatformSettingsForm() {
                                             key={perm.key}
                                             className={cn(
                                                 "flex items-center justify-between p-3 rounded-lg border bg-card hover:bg-secondary/50 transition-colors",
-                                                perm.key === 'actionSendPartnerMailer' && "border-amber-500/40 bg-amber-500/5"
+                                                perm.key === 'actionSendPartnerMailer' && "border-amber-500/40 bg-amber-500/5",
+                                                (perm.key === 'actionLegalInvestigator' || perm.key === 'viewLegalInvestigations') && "border-indigo-500/40 bg-indigo-500/5"
                                             )}
                                         >
                                             <Label htmlFor={perm.key} className="text-sm font-normal flex-1 pr-2 cursor-pointer flex items-center gap-1.5 flex-wrap">
@@ -560,6 +566,11 @@ function PlatformSettingsForm() {
                                                 {perm.key === 'actionSendPartnerMailer' && (
                                                     <Badge className="bg-amber-600 hover:bg-amber-600 text-white text-[9px] uppercase font-black px-1.5 py-0">
                                                         Metered
+                                                    </Badge>
+                                                )}
+                                                {(perm.key === 'actionLegalInvestigator' || perm.key === 'viewLegalInvestigations') && (
+                                                    <Badge className="bg-indigo-600 hover:bg-indigo-600 text-white text-[9px] uppercase font-black px-1.5 py-0">
+                                                        Legal Dept
                                                     </Badge>
                                                 )}
                                             </Label>

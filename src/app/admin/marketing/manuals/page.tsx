@@ -99,65 +99,65 @@ const BUILTIN_STAFF_SOP_MANUALS: StaffSopManual[] = [
     code: 'SOP-01',
     title:
       'Community Leadership Dispute, Investigation & Handover Protocol',
-    department: 'Platform Investigations & Governance',
+    department: 'Legal & Platform Investigations Desk',
     legalReference:
       'Community Leader Partnership Agreement v2.0 (Clauses 2.2, 4.1, 4.2, 6.1–6.5, 7.1 & 10.1–10.3) & Financial Payout Terms v2.0',
     summary:
-      'End-to-end step-by-step operating manual for an assigned Staff Investigator handling a contested Community Hub leadership claim (e.g., where an official Community/Parish Council challenges an incumbent commercial Community Leader). Designed to protect active revenue-generating leaders while guaranteeing official civic bodies public representation.',
+      'End-to-end operating manual for an assigned Legal Investigator handling a contested Community Hub leadership claim inside the isolated Legal & Investigations Case Desk (/admin/investigations). All verification notes, broadcast pauses, milestone checks, notice timers, and final governance decisions are contained within one sealed Case Ticket (CASE-YYYY-XXXX) with general admin interference locked out.',
     steps: [
       {
-        stage: 'Stage 1 — Initial Claim Intake & Case Registration',
-        timeline: 'Day 0 (Within 24 Hours of Receipt)',
-        adminRoute: '/admin/moderation  •  /admin/applications',
+        stage: 'Stage 1 — Contact Intake, Admin Triage Handover & Credential Verification',
+        timeline: 'Day 0 – Day 2',
+        adminRoute: '/contact  →  /admin/reports  →  /admin/investigations/[caseId]',
         instructions:
-          '1. Locate the incoming report in Settings → Moderation ("report a community leader"), Applications → Leadership Applications, or official support email.\n2. Assign a dedicated Staff Investigator and open a Case Reference ID (format: #LD-YYYY-XX, e.g., #LD-2026-01).\n3. Send an initial acknowledgement to the claimant confirming the matter is under formal review under Clause 6.5 of the Community Leader Agreement. Never promise removal before auditing facts.',
+          '1. INTAKE & TRIAGE HANDOVER: Claims arrive via the public/in-app Contact & Governance Form (/contact) into Platform Reports (/admin/reports). Once initial Admin Triage confirms a real concern, Admin clicks "Escalate to Legal Investigator", creating a sealed ticket (CASE-YYYY-XXXX) and locking general admins out of the report and target community leadership.\n2. NO RESTRICTED EMAIL REQUIREMENT: UK Community Councils and voluntary civic groups routinely use personal Outlook, Gmail, Yahoo, or BTInternet email addresses. NEVER reject a claimant simply for lacking a .gov.uk domain.\n3. INVESTIGATOR VERIFICATION & CASE NOTES: Inside /admin/investigations/[caseId], inspect the claimant\'s declared Organisation/Role Credentials, phone number, supporting links, and evidence attachments. Verify via published council minutes, community websites/pages, charity numbers, or a direct telephone check with office-bearers. Record every call and check in the "Investigator Case Notes & Verification Journal" and click your Stage 1 credential verdict.',
       },
       {
         stage:
-          'Stage 2 — Protective Pause ("Under Investigation" & Broadcast Freeze)',
-        timeline: 'Day 0 – Day 1 (If Contested or Risk of Retaliation)',
-        adminRoute: '/admin/communities (Inspect Hub → Dispute, Pause & Handover)',
+          'Stage 2 — Interim Safeguard ("Pause Incumbent Broadcasts" Inside Case Ticket)',
+        timeline: 'Day 0 – Day 1 (Whenever Risk of Retaliatory Broadcasts Exists)',
+        adminRoute: '/admin/investigations/[caseId] (Stage 2 Control)',
         instructions:
-          '1. Open Communities → Community List, click the disputed Community Hub to open its Audit Record, and click "Dispute, Pause & Handover" under the Leadership card.\n2. Select "🟠 Pause & Place Under Investigation (Freeze Leader Broadcasts)", enter your Case ID (#LD-YYYY-XX), and click Execute.\n3. Effect: Sets both the Community and Incumbent Leader status to "under investigation" and pauses the Leader\'s broadcast button so they cannot send angry or retaliatory broadcasts — while keeping all local High Street businesses, storefronts, and resident feeds operating normally with zero revenue disruption.',
+          '1. Inside your open Case Ticket (/admin/investigations/[caseId]), scroll to Stage 2 and click "Pause Incumbent Broadcasts During Investigation" if the dispute is contested or there is any risk of retaliatory public posts/emails.\n2. Effect: Immediately freezes the incumbent Leader\'s broadcast permission and marks the case active while keeping all local High Street businesses, storefronts, and resident feeds operating normally with zero revenue disruption. The event is automatically stamped into the Case Timeline.',
       },
       {
         stage:
-          'Stage 3 — Dual Verification Audit (Verify Challenger + Audit Incumbent Milestones)',
+          'Stage 3 — Live Tenure, Milestone & Conduct Audit (Embedded on Case Page)',
         timeline: 'Days 1 – 3',
-        adminRoute: '/admin/communities  •  /admin/audit-log  •  /admin/financials',
+        adminRoute: '/admin/investigations/[caseId] (Live Hub Intelligence + Stage 3)',
         instructions:
-          'A. VERIFY THE CHALLENGER (PERSON 2):\n• Require official proof of civic authority: an email from an official .gov.uk / Parish or Community Council clerk domain PLUS signed/published council meeting minutes resolving to request official representation on My Community Hub.\n• If Person 2 is simply another private individual trying to take over a profitable town without official council mandate or misconduct proof, prepare for Outcome C (Dismissal).\n\nB. AUDIT THE INCUMBENT LEADER (PERSON 1) AGAINST AGREEMENT v2.0 THRESHOLDS:\n• 14-Day Initial Setup (Clause 2.2): Did they complete their Community About profile and KYC-verified Stripe Connect?\n• 6-Month High Street Threshold (Clause 6.1): If leading for 6+ months, have they onboarded at least 6 paying local businesses?\n• 1-Year Growth Threshold (Clause 6.2): If leading for 12+ months, does the hub maintain at least 50 active registered members?\n• Conduct & Safety Audit (Clause 6.3): Check Settings → Audit Log and Moderation for any broadcast abuse, political misuse, or failure to relay emergency alerts.',
+          'Review Panel 2 ("Live Hub & Milestone Intelligence") and Panel 3 ("Incumbent Leader") directly at the top of your Case Ticket—no page-hopping required:\n• 14-Day Initial Setup (Clause 2.2): Check whether Stripe Payout Onboarding is connected.\n• 6-Month High Street Threshold (Clause 6.1): If tenure is 6+ months, verify at least 6 local businesses are onboarded.\n• 1-Year Growth Threshold (Clause 6.2): If tenure is 12+ months, verify at least 50 active non-demo residents.\n• Conduct Audit (Clause 6.3): Inspect the "Recent Hub Broadcasts" feed embedded in Panel 2. Click "Stamp Live Milestone & Broadcast Snapshot to Timeline" in Stage 3 and log any detailed observations in Investigator Case Notes.',
       },
       {
         stage:
-          'Stage 4 — Mandatory Dual-Party Consultation & Optional Resident Poll',
+          'Stage 4 — Dual-Party Consultation, Legal Track Selection & Optional 7-Day Poll',
         timeline: 'Days 3 – 7',
-        adminRoute: '/admin/partner-mailer  •  In-App Community Polls',
+        adminRoute: '/admin/investigations/[caseId] (Stage 4 Control + Case Notes)',
         instructions:
-          '1. Under Clause 6.5, the Investigator MUST consult both Person 1 (Incumbent) and Person 2 (Verified Council/Challenger) before any final decision is reached.\n2. Present the Co-Governance option (Clause 4.2) first: explain that Person 1 can continue managing commercial High Street growth while the Council receives official Civic Co-Governance access for Announcements, News, Polls, and Emergency Plans at zero cost.\n3. Optional Democratic Trigger (Clause 6.4): Only if there is credible resident dissatisfaction with Person 1 and Co-Governance is refused, run a 7-day verified In-App Community Confidence Poll restricted to geofenced local residents.',
+          '1. Contact both the Incumbent Leader and Verified Claimant (log both conversations in Investigator Case Notes under "Incumbent Leader Contact" and "Claimant Verification / Call").\n2. Select the contractual track directly in Stage 4 of the Case Ticket:\n• Track A — Compliant Leader (Co-Governance Protected, Clauses 4.1–4.2): If the incumbent built the hub in good faith and meets all milestones/conduct rules, they KEEP their Leadership seat and uncapped 70% revenue share while the verified Community Council receives free Civic Co-Governance access.\n• Track B — Non-Performance / Breach Handover (Clauses 6.1–6.5, 10.1–10.2): Selected when the incumbent failed 6-month/1-year milestones, breached conduct rules, or lost resident confidence.\n• Optional Resident Confidence Poll (Clause 6.4): Click "Launch 7-Day Resident Confidence Poll" right inside Stage 4 to publish an official governance poll to local residents and monitor live votes inside the ticket.',
       },
       {
-        stage: 'Stage 5 — Apply the Three-Outcome Resolution Matrix',
-        timeline: 'Day 7 (Written Determination)',
-        adminRoute: '/admin/terms-and-conditions (Community Leader Agreement v2.0)',
+        stage: 'Stage 5 — Serve 30-Day Written Notice & Track 10-Day Appeal Window',
+        timeline: 'Days 7 – 17 (10-Day Appeal Window)  •  Day 30 (Effective Handover)',
+        adminRoute: '/admin/investigations/[caseId] (Stage 5 Timer & Appeal Log)',
         instructions:
-          'Select the exact contractual outcome based on Stages 3 & 4:\n\n• OUTCOME A — CO-GOVERNANCE (DEFAULT WHEN PERSON 1 MET ALL TARGETS & RULES):\nUnder Clause 4.1, because Person 1 built the hub in good faith and met the 6-month (6+ paying shops) / 1-year (50+ members) milestones, Person 1 RETAINS their Leadership seat and 70% commercial revenue share. Under Clause 4.2, grant the verified Community Council mandatory "Civic Council Representative" Co-Governance access (Announcements, News, Polls & CEAP Emergency Plans).\n\n• OUTCOME B — 30-DAY LEADERSHIP HANDOVER (NON-PERFORMANCE, BREACH, OR POLL VOTE):\nIf Person 1 failed the 6-month / 1-year performance milestones, lost a Clause 6.4 resident confidence poll, or mutually agreed to step aside, issue formal 30 Days\' Written Notice of Leadership Transition under Clause 10.1 (or immediate termination under Clause 10.2 for fraud, unlawful activity, or severe broadcast/safety breach).\n\n• OUTCOME C — CLAIM DISMISSED:\nIf the challenger failed to prove official civic authority and Person 1 is in good standing, dismiss the claim in writing and restore Person 1 to active status immediately.',
-      },
-      {
-        stage:
-          'Stage 6 — 10-Day Written Appeal Window & Financial / Stripe Cut-Off Check',
-        timeline: 'Days 7 – 17 (Appeals)  •  Day 30 (Handover Cut-Off)',
-        adminRoute: '/admin/financials',
-        instructions:
-          '1. 10-Day Appeal Right (Clause 7.1): If Outcome B (Removal/Handover) was issued, allow 10 calendar days for Person 1 to submit a written appeal. Escalate any timely appeal to the Platform Owner / Senior Admin for final sign-off (Clause 7.2).\n2. Financial Reconciliation (Clause 10.3 & Financial Payout Terms v2.0): Verify in Team Management → Financials that Person 1 receives 100% of their earned 70% net revenue share on business subscriptions collected UP TO the effective handover date (Day 30). From Day 31 onwards, future renewals accrue to the incoming verified Leader.',
+          '1. For Track B non-fraud handovers, click "Log Service of 30-Day Written Notice" inside Stage 5. The Case Ticket automatically dispatches an in-app formal notice to the incumbent and calculates both the 10-Day Appeal Deadline and 30-Day Effective Handover Date.\n2. If the incumbent submits a written appeal within 10 calendar days (Clause 7.1), record the appeal and your/Owner\'s final determination in the Stage 5 Appeal Log box (automatically appended to the Case Timeline).',
       },
       {
         stage:
-          'Stage 7 — Execute Atomic Resolution in Admin Console & Archive Forensic Report',
-        timeline: 'Completion Day',
-        adminRoute: '/admin/communities  •  /admin/audit-log',
+          'Stage 6 — Execute Atomic Governance Decision & 70% Stripe Cut-Off Record',
+        timeline: 'Resolution / Handover Day',
+        adminRoute: '/admin/investigations/[caseId] (Stage 6 Atomic Execution)',
         instructions:
-          'Open Communities → Community List → Click the Community Hub → Click "Dispute, Pause & Handover" and execute the approved resolution:\n\n• For Outcome A (Co-Governance): Choose "🤝 Co-Governance", pick the verified Council account, enter Case #LD-YYYY-XX summary, and click Execute.\n• For Outcome B (Full Swap): Choose "🔄 Official Leader Swap", pick the verified incoming Leader account, enter Case #LD-YYYY-XX summary, and click Execute. This atomically reverts Person 1 to a free Personal Resident Account (revoking back-office/broadcast powers and stamping previousLeadershipEndedAt), appoints Person 2 as President, keeps leaderCount accurate, notifies both parties, and logs the permanent Audit Trail.\n• For Outcome C (Dismissal): Choose "✅ Clear Investigation & Restore Active Leadership", enter Case #LD-YYYY-XX closure notes, and click Execute.\n\nFinally, verify the permanent record in Settings → Audit Log.',
+          'Inside Stage 6 of the Case Ticket, select the verified incoming registered user account (auto-matched by email if already registered), enter your Official Decision & 70% Stripe Cut-Off Reconciliation note, and click "Execute Atomic Governance Decision":\n• Track A (Council Co-Governance): Grants the Council Representative official Back-Office & Broadcast Co-Governance while keeping the incumbent Leader and their 70% commercial share active.\n• Track B (Remove & Swap Leader): Atomically reverts Person 1 to a free Personal Resident Account (0% data harvesting, stamping previousLeadershipEndedAt so 70% payouts reconcile cleanly up to handover day) and appoints Person 2 as President/Leader.\n• Track B (Revoke to Personal) or Dismiss Claim: Available in the same dropdown.',
+      },
+      {
+        stage:
+          'Stage 7 — Seal Case Dossier, Release Non-Interference Locks & Export A4 PDF',
+        timeline: 'Case Closure',
+        adminRoute: '/admin/investigations/[caseId] (Stage 7 Seal + Export PDF)',
+        instructions:
+          '1. Enter your final closing sign-off note in Stage 7 and click "Complete Investigation, Release Locks & Seal Case File".\n2. This marks the ticket "Closed — Sealed", releases the temporary non-interference locks on the community/user records, and preserves the complete Investigator Case Notes journal and chronological Case Audit Timeline.\n3. Click "Export Case Dossier (A4 PDF)" at the top-right of the ticket to save an offline legal PDF copy if required.',
       },
     ],
   },

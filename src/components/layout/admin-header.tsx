@@ -50,7 +50,8 @@ import {
   Star,
   Video,
   QrCode,
-  Mail
+  Mail,
+  Scale
 } from 'lucide-react';
 import { signOut } from 'firebase/auth';
 
@@ -103,6 +104,7 @@ const mainAdminMenuItems = [
     ]
   },
   { href: '/admin/reports', label: 'Platform Reports', icon: LineChart },
+  { href: '/admin/investigations', label: 'Legal & Investigations', icon: Scale },
   {
     href: '/admin/national-advertisers',
     label: 'National Advertisers',
@@ -186,6 +188,15 @@ export default function AdminHeader() {
     return isOwner || userProfile?.permissions?.actionSendPartnerMailer === true;
   }, [isOwner, userProfile]);
 
+  const canAccessLegalInvestigations = React.useMemo(() => {
+    return (
+      isOwner ||
+      userProfile?.role?.toLowerCase() === 'investigator' ||
+      userProfile?.permissions?.viewLegalInvestigations === true ||
+      userProfile?.permissions?.actionLegalInvestigator === true
+    );
+  }, [isOwner, userProfile]);
+
   const isOwnerInactive = React.useMemo(() => {
     if (!owners || owners.length === 0 || !legacyData) return false;
     const owner = owners[0];
@@ -219,16 +230,18 @@ export default function AdminHeader() {
   ];
   
   const visibleMainAdminMenuItems = React.useMemo(() => {
-    return mainAdminMenuItems.map((item) => {
-      if (!item.subItems) return item;
-      return {
-        ...item,
-        subItems: item.subItems.filter(
-          (sub) => sub.href !== '/admin/partner-mailer' || canUsePartnerMailer
-        ),
-      };
-    });
-  }, [canUsePartnerMailer]);
+    return mainAdminMenuItems
+      .filter((item) => item.href !== '/admin/investigations' || canAccessLegalInvestigations)
+      .map((item) => {
+        if (!item.subItems) return item;
+        return {
+          ...item,
+          subItems: item.subItems.filter(
+            (sub) => sub.href !== '/admin/partner-mailer' || canUsePartnerMailer
+          ),
+        };
+      });
+  }, [canUsePartnerMailer, canAccessLegalInvestigations]);
 
   const visibleAnnouncementMenuItems = React.useMemo(() => {
     return announcementMenuItems.filter(

@@ -1833,6 +1833,18 @@ function ManageCommunitiesTable() {
         return false;
     }) : null;
 
+    const isLegalInvestigatorUser = React.useMemo(() => {
+        const email = user?.email?.toLowerCase().trim();
+        const role = (userProfile as any)?.role?.toLowerCase?.() || '';
+        return (
+            email === 'allan_jamieson@outlook.com' ||
+            role === 'owner' ||
+            role === 'investigator' ||
+            (userProfile as any)?.permissions?.viewLegalInvestigations === true ||
+            (userProfile as any)?.permissions?.actionLegalInvestigator === true
+        );
+    }, [user, userProfile]);
+
     // Leadership Dispute, Pause, Co-Governance & Handover Modal State
     const [isDisputeModalOpen, setIsDisputeModalOpen] = React.useState(false);
     const [disputeActionMode, setDisputeActionMode] = React.useState<
@@ -2693,29 +2705,52 @@ function ManageCommunitiesTable() {
                                                 </div>
                                             </div>
                                             <div className="flex flex-wrap items-center gap-2">
-                                                {!communityLeader && (
-                                                    <Button size="sm" variant="outline" onClick={() => handleAppointClick(viewingCommunityDetails)}>
-                                                        Appoint Now
-                                                    </Button>
+                                                {(viewingCommunityDetails as any).activeLegalCaseId ? (
+                                                    isLegalInvestigatorUser ? (
+                                                        <Button
+                                                            asChild
+                                                            size="sm"
+                                                            className="font-bold text-xs gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white"
+                                                        >
+                                                            <a href={`/admin/investigations/${(viewingCommunityDetails as any).activeLegalCaseId}`}>
+                                                                <ShieldAlert className="h-3.5 w-3.5" />
+                                                                Open Legal Case {(viewingCommunityDetails as any).activeLegalCaseNumber || ''}
+                                                            </a>
+                                                        </Button>
+                                                    ) : (
+                                                        <Badge variant="outline" className="border-indigo-500/50 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 font-bold text-xs py-1 px-2.5">
+                                                            🔒 Locked by Legal Dept ({(viewingCommunityDetails as any).activeLegalCaseNumber || 'Active Case'})
+                                                        </Badge>
+                                                    )
+                                                ) : (
+                                                    <>
+                                                        {!communityLeader && (
+                                                            <Button size="sm" variant="outline" onClick={() => handleAppointClick(viewingCommunityDetails)}>
+                                                                Appoint Now
+                                                            </Button>
+                                                        )}
+                                                        {isLegalInvestigatorUser && (
+                                                            <Button
+                                                                size="sm"
+                                                                variant="secondary"
+                                                                className="font-bold text-xs gap-1.5 border border-amber-500/40"
+                                                                onClick={() => {
+                                                                    setDisputeActionMode(
+                                                                        viewingCommunityDetails.status === 'under investigation'
+                                                                            ? 'restore_active'
+                                                                            : communityLeader
+                                                                            ? 'pause_investigate'
+                                                                            : 'swap_leader'
+                                                                    );
+                                                                    setIsDisputeModalOpen(true);
+                                                                }}
+                                                            >
+                                                                <ShieldAlert className="h-3.5 w-3.5 text-amber-600" />
+                                                                Dispute, Pause &amp; Handover
+                                                            </Button>
+                                                        )}
+                                                    </>
                                                 )}
-                                                <Button
-                                                    size="sm"
-                                                    variant="secondary"
-                                                    className="font-bold text-xs gap-1.5 border border-amber-500/40"
-                                                    onClick={() => {
-                                                        setDisputeActionMode(
-                                                            viewingCommunityDetails.status === 'under investigation'
-                                                                ? 'restore_active'
-                                                                : communityLeader
-                                                                ? 'pause_investigate'
-                                                                : 'swap_leader'
-                                                        );
-                                                        setIsDisputeModalOpen(true);
-                                                    }}
-                                                >
-                                                    <ShieldAlert className="h-3.5 w-3.5 text-amber-600" />
-                                                    Dispute, Pause &amp; Handover
-                                                </Button>
                                             </div>
                                         </CardContent>
                                     </Card>

@@ -11,7 +11,7 @@ service cloud.firestore {
              (
                request.auth.token.get('isAdmin', false) == true || 
                request.auth.token.get('isStaff', false) == true || 
-               request.auth.token.get('role', '') in ['admin', 'owner', 'administrator', 'superadmin', 'president', 'support-specialist', 'support'] ||
+               request.auth.token.get('role', '') in ['admin', 'owner', 'administrator', 'superadmin', 'president', 'support-specialist', 'support', 'investigator'] ||
                request.auth.token.get('email', '') in [
                  'allan_jamieson@outlook.com', 
                  'west2uk@hotmail.co.uk', 
@@ -29,7 +29,7 @@ service cloud.firestore {
                  exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
                  (
                    get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', '') in [
-                     'admin', 'owner', 'administrator', 'Administrator', 'Admin', 'Owner', 'superadmin', 'president', 'support-specialist', 'support'
+                     'admin', 'owner', 'administrator', 'Administrator', 'Admin', 'Owner', 'superadmin', 'president', 'support-specialist', 'support', 'investigator', 'Investigator'
                    ] ||
                    get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('accountType', '') in [
                      'admin', 'owner', 'administrator'
@@ -58,6 +58,34 @@ service cloud.firestore {
             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isStaff', false) == true ||
             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('permissions', {}).get('isStaff', false) == true ||
             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('permissions', {}).get('viewChat', false) == true
+          )
+        )
+      );
+    }
+
+    function isLegalInvestigator() {
+      return isSignedIn() && (
+        request.auth.token.get('email', '') in [
+          'allan_jamieson@outlook.com',
+          'west2uk@hotmail.co.uk',
+          'a.jamieson@my-community-hub.co.uk',
+          'info@my-community-hub.co.uk'
+        ] ||
+        request.auth.uid in [
+          'gx82VTPZkPTCHA4A7QV1WBpJ2802',
+          'pDyUjgP0F5Z3fY4eEGoKddgPpr93',
+          'YVSK7VIB0nT4ISQT5dGm7oyRxKH3',
+          'rTWrMNBUJBXnSSxQHw6Mh96NUrm1',
+          'VpVV4crlUyfcr2iN01iSvzUqRUn1'
+        ] ||
+        (
+          exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          (
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', '') in ['owner', 'Owner', 'investigator', 'Investigator'] ||
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('accountType', '') in ['owner', 'Owner'] ||
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('email', '') == 'allan_jamieson@outlook.com' ||
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('permissions', {}).get('viewLegalInvestigations', false) == true ||
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('permissions', {}).get('actionLegalInvestigator', false) == true
           )
         )
       );
@@ -312,7 +340,14 @@ service cloud.firestore {
       }
     }
 
-    match /platform_reports/{reportId} { allow read, write: if isSignedIn(); }
+    match /platform_reports/{reportId} {
+      allow create: if request.resource.data.subject is string && request.resource.data.description is string;
+      allow read, update, delete: if isSignedIn();
+    }
+    match /legal_investigations/{caseId} {
+      allow create: if isAdmin() || isLegalInvestigator();
+      allow read, update, delete: if isLegalInvestigator();
+    }
     match /pricing_plans/{planId} { allow read: if true; allow write: if isAdmin(); }
     match /platform_overview/{docId} { allow read, write: if isAdmin(); }
     match /platform_settings/{docId} { allow read, write: if isAdmin(); }
