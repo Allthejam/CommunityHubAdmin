@@ -843,19 +843,76 @@ function buildDefaultSocialCopy(params: {
 
 /**
  * Formats the full Primary Post Copy for the Poster Spotlight Box,
- * preserving all paragraphs, ✅ checklist bullets, and call-to-action lines
- * without any character slicing or "..." truncation.
+ * preserving all user line breaks, blank spacer lines, indentation,
+ * ✅ checklist bullets, and call-to-action lines without collapsing paragraphs.
  */
 function formatFullPosterSpotlightCopy(rawBody: string, fallbackSignupUrl: string): string {
-  const cleaned = (rawBody || '')
-    .replace(/\r\n/g, '\n')
-    .split('\n')
-    .map((line) => line.trimEnd())
-    .join('\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-
+  const cleaned = (rawBody || '').replace(/\r\n/g, '\n').trim();
   return cleaned || fallbackSignupUrl;
+}
+
+/**
+ * Renders multi-line customised poster text preserving exact line breaks (`Enter`),
+ * blank paragraph gaps (`Enter` twice), indentation spaces, and hanging bullet/emoji alignment
+ * so customised text never collapses into a single run-on paragraph on the poster.
+ */
+function FormattedPosterText({
+  text,
+  align = 'left',
+  className,
+  spacerClassName = 'h-1.5',
+}: {
+  text: string;
+  align?: 'left' | 'center';
+  className?: string;
+  spacerClassName?: string;
+}) {
+  if (!text) return null;
+  const normalized = text.replace(/\r\n/g, '\n');
+  const lines = normalized.split('\n');
+  const bulletRegex = /^(\s*)([•●▪▸\-*]|\d+[.)]|✅|✓|✔|👉|📍|📲|✨|⭐|★|👋|👇)\s+(.*)$/u;
+  const hasBulletsOrManyLines =
+    lines.length >= 3 || lines.some((l) => bulletRegex.test(l));
+  const effectiveAlign = align === 'center' && !hasBulletsOrManyLines ? 'center' : 'left';
+
+  return (
+    <div
+      className={cn(
+        'space-y-0.5',
+        effectiveAlign === 'center' ? 'text-center' : 'text-left',
+        className
+      )}
+    >
+      {lines.map((line, idx) => {
+        if (line.trim() === '') {
+          return <div key={idx} className={spacerClassName} aria-hidden="true" />;
+        }
+        const m = line.match(bulletRegex);
+        if (m) {
+          const [, leadingSpaces, marker, rest] = m;
+          return (
+            <div
+              key={idx}
+              style={
+                leadingSpaces
+                  ? { paddingLeft: `${Math.min(leadingSpaces.length, 8) * 0.35}rem` }
+                  : undefined
+              }
+              className="flex items-start gap-1.5"
+            >
+              <span className="shrink-0 select-none">{marker}</span>
+              <span className="whitespace-pre-wrap break-words flex-1 min-w-0">{rest}</span>
+            </div>
+          );
+        }
+        return (
+          <div key={idx} className="whitespace-pre-wrap break-words">
+            {line}
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 export interface QRPosterStudioProps {
@@ -1088,6 +1145,7 @@ export function QRPosterStudio({
 
   const [customHeadline, setCustomHeadline] = React.useState('');
   const [customSubheadline, setCustomSubheadline] = React.useState('');
+  const [customBulletsText, setCustomBulletsText] = React.useState('');
   const [footerCallout, setFooterCallout] = React.useState(
     'Open your phone camera and point it at the QR code — no app store search required.'
   );
@@ -1108,6 +1166,7 @@ export function QRPosterStudio({
     if (layoutMode === 'single' || !includeQrCode) {
       setCustomHeadline(activeAccountConfig.defaultHeadline(townDisplayName || undefined));
       setCustomSubheadline(activeAccountConfig.defaultSubheadline(townDisplayName || undefined));
+      setCustomBulletsText(activeAccountConfig.bullets.join('\n'));
     } else {
       setCustomHeadline(
         townDisplayName
@@ -1119,8 +1178,18 @@ export function QRPosterStudio({
           ? `One trusted local platform for ${townDisplayName} residents, independent High Street shops, and community groups. Scan your QR code below to join.`
           : 'One trusted local platform for UK residents, independent High Street shops, and community leaders. Scan your QR code below to join.'
       );
+      setCustomBulletsText(activeAccountConfig.bullets.join('\n'));
     }
   }, [layoutMode, includeQrCode, activeAccountConfig, townDisplayName]);
+
+  const parsedCustomBullets = React.useMemo(() => {
+    const lines = customBulletsText
+      .replace(/\r\n/g, '\n')
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean);
+    return lines.length > 0 ? lines : activeAccountConfig.bullets;
+  }, [customBulletsText, activeAccountConfig.bullets]);
 
   const buildSignupUrl = React.useCallback(
     (config: PosterAccountConfig, customSource?: string) => {
@@ -1436,6 +1505,12 @@ export function QRPosterStudio({
     [spotlightFullCopy]
   );
   const isLongSpotlightCopy = spotlightFullCopy.length > 480 || spotlightFullCopy.split('\n').length > 10;
+  const hasMultilineSubheadline =
+    customSubheadline.includes('\n') || customSubheadline.length > 175;
+  const hasExpandedPosterCopy =
+    hasMultilineSubheadline ||
+    isLongSpotlightCopy ||
+    parsedCustomBullets.length > 4;
 
   // Dynamic Hero height calculation based on how many additive sections are enabled on portrait sheets
   const extraLayersCount =
@@ -2437,32 +2512,44 @@ export function QRPosterStudio({
             </CardContent>
           </Card>
 
-          {/* 5. Original Poster Headline & Subtitle (ALWAYS preserved!) */}
+          {/* 5. Original Poster Headline, Subtitle & Bullets (Formatting Preserved!) */}
           <Card className="border-t-4 border-t-teal-600 shadow-sm">
             <CardHeader className="pb-3">
-              <CardTitle className="text-base font-bold">5. Main Poster Headline & Subtitle</CardTitle>
+              <CardTitle className="text-base font-bold">5. Main Poster Headline, Context &amp; Bullets</CardTitle>
               <CardDescription className="text-xs">
-                Always stays at the top of your poster — even when the extra Advert Spotlight Banner is enabled.
+                Line breaks (Enter), blank paragraph spaces, and bullet points are preserved on the poster exactly as typed here.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
               <div className="space-y-1">
-                <Label className="text-xs font-bold">Main Headline</Label>
-                <Input
+                <Label className="text-xs font-bold">Main Headline (Press Enter for multi-line headline)</Label>
+                <Textarea
                   value={customHeadline}
                   onChange={(e) => setCustomHeadline(e.target.value)}
+                  rows={2}
                   className="text-sm font-semibold"
                 />
               </div>
               <div className="space-y-1">
-                <Label className="text-xs font-bold">Supporting Subtitle</Label>
+                <Label className="text-xs font-bold">Supporting Subtitle &amp; Extra Context (Paragraphs &amp; bullets preserved)</Label>
                 <Textarea
                   value={customSubheadline}
                   onChange={(e) => setCustomSubheadline(e.target.value)}
-                  rows={2}
-                  className="text-xs"
+                  rows={4}
+                  className="text-xs leading-relaxed"
                 />
               </div>
+              {layoutMode === 'single' && (
+                <div className="space-y-1">
+                  <Label className="text-xs font-bold">Feature Checklist Cards (One checkmark item per line)</Label>
+                  <Textarea
+                    value={customBulletsText}
+                    onChange={(e) => setCustomBulletsText(e.target.value)}
+                    rows={4}
+                    className="text-xs leading-relaxed"
+                  />
+                </div>
+              )}
               <div className="space-y-1">
                 <Label className="text-xs font-bold">Bottom Footer Strip</Label>
                 <Input
@@ -2511,7 +2598,11 @@ export function QRPosterStudio({
             <div
               ref={posterNodeRef}
               id="ch-printable-poster-root"
-              style={{ aspectRatio: activeSizePreset.aspectCss }}
+              style={
+                hasExpandedPosterCopy && !isLandscape
+                  ? { minHeight: isA5 ? '760px' : isSquare ? '660px' : '985px' }
+                  : { aspectRatio: activeSizePreset.aspectCss }
+              }
               className={cn(
                 'relative w-full rounded-2xl shadow-2xl border border-slate-300 overflow-hidden flex flex-col justify-between select-none',
                 canvasBackdropClass,
@@ -2625,12 +2716,14 @@ export function QRPosterStudio({
                       >
                         {activeAccountConfig.badgeText}
                       </span>
-                      <h2 className={cn('text-lg sm:text-xl font-black tracking-tight leading-tight line-clamp-2', headlineTextClass)}>
+                      <h2 className={cn('text-lg sm:text-xl font-black tracking-tight leading-tight whitespace-pre-wrap break-words', headlineTextClass)}>
                         {customHeadline}
                       </h2>
-                      <p className={cn('text-[11px] font-semibold leading-snug line-clamp-2', subheadlineTextClass)}>
-                        {customSubheadline}
-                      </p>
+                      <FormattedPosterText
+                        text={customSubheadline}
+                        align="left"
+                        className={cn('text-[11px] font-semibold leading-snug', subheadlineTextClass)}
+                      />
                     </div>
 
                     {includeQrCode ? (
@@ -2713,11 +2806,11 @@ export function QRPosterStudio({
                   {/* 1. TOP HERO ARTWORK / COLLAGE */}
                   <div className="shrink-0">{renderArtworkBlock(portraitHeroHeight)}</div>
 
-                  {/* 2. ORIGINAL HEADLINE & SUPPORTING SUBTITLE (ALWAYS PRESERVED!) */}
-                  <div className="text-center space-y-0.5 shrink-0">
+                  {/* 2. ORIGINAL HEADLINE & SUPPORTING SUBTITLE (EXACT FORMATTING PRESERVED!) */}
+                  <div className="text-center space-y-1 shrink-0">
                     <h2
                       className={cn(
-                        'font-black tracking-tight leading-tight',
+                        'font-black tracking-tight leading-tight whitespace-pre-wrap break-words',
                         headlineTextClass,
                         isSquare || isA5 || extraLayersCount === 2
                           ? 'text-base sm:text-[19px]'
@@ -2726,15 +2819,15 @@ export function QRPosterStudio({
                     >
                       {customHeadline}
                     </h2>
-                    <p
+                    <FormattedPosterText
+                      text={customSubheadline}
+                      align="center"
                       className={cn(
-                        'max-w-xl mx-auto leading-snug font-semibold line-clamp-2',
+                        'max-w-xl mx-auto leading-snug font-semibold',
                         subheadlineTextClass,
                         isA5 || extraLayersCount === 2 ? 'text-[10px]' : 'text-[11px] sm:text-xs'
                       )}
-                    >
-                      {customSubheadline}
-                    </p>
+                    />
                   </div>
 
                   {/* 3. CORE BENEFITS + QR CARD (OR SOCIAL CTA) */}
@@ -2742,8 +2835,11 @@ export function QRPosterStudio({
                     <div className="space-y-2 my-auto">
                       <div className="grid grid-cols-2 gap-1.5">
                         {(isSquare || extraLayersCount >= 1
-                          ? activeAccountConfig.shortPills
-                          : activeAccountConfig.bullets
+                          ? parsedCustomBullets.length !== activeAccountConfig.bullets.length ||
+                            customBulletsText !== activeAccountConfig.bullets.join('\n')
+                            ? parsedCustomBullets
+                            : activeAccountConfig.shortPills
+                          : parsedCustomBullets
                         ).map((item, i) => (
                           <div
                             key={i}
@@ -2758,7 +2854,7 @@ export function QRPosterStudio({
                             >
                               ✓
                             </span>
-                            <span className="text-[10.5px] font-bold leading-snug">{item}</span>
+                            <span className="text-[10.5px] font-bold leading-snug whitespace-pre-wrap break-words">{item}</span>
                           </div>
                         ))}
                       </div>
@@ -2775,7 +2871,7 @@ export function QRPosterStudio({
                     </div>
                   ) : layoutMode === 'single' ? (
                     <div className="grid grid-cols-12 gap-3 items-center my-auto shrink-0">
-                      {/* Left: Original Feature Bullets */}
+                      {/* Left: Editable Feature Bullets */}
                       <div className="col-span-7 space-y-1.5 min-w-0">
                         <div
                           className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[8.5px] font-black uppercase tracking-wider text-white shadow-xs"
@@ -2785,8 +2881,8 @@ export function QRPosterStudio({
                         </div>
                         <div className="space-y-1">
                           {(isSquare || isA5
-                            ? activeAccountConfig.bullets.slice(0, 3)
-                            : activeAccountConfig.bullets
+                            ? parsedCustomBullets.slice(0, Math.max(3, parsedCustomBullets.length))
+                            : parsedCustomBullets
                           ).map((b, i) => (
                             <div
                               key={i}
@@ -2804,7 +2900,7 @@ export function QRPosterStudio({
                               </span>
                               <span
                                 className={cn(
-                                  'font-bold leading-snug',
+                                  'font-bold leading-snug whitespace-pre-wrap break-words',
                                   extraLayersCount === 2 || isA5 ? 'text-[9.5px]' : 'text-[10.5px]'
                                 )}
                               >
@@ -2972,17 +3068,18 @@ export function QRPosterStudio({
                           Direct Subscribe Link
                         </span>
                       </div>
-                      <div
+                      <FormattedPosterText
+                        text={spotlightFullCopy}
+                        align="left"
+                        spacerClassName="h-2"
                         className={cn(
-                          'font-medium whitespace-pre-line break-words',
+                          'font-medium',
                           isDarkTheme ? 'text-slate-200' : 'text-slate-700',
                           isA5 || isSquare || isLongSpotlightCopy
-                            ? 'text-[8.5px] sm:text-[9px] leading-[1.3]'
-                            : 'text-[9.5px] sm:text-[10px] leading-[1.35]'
+                            ? 'text-[8.5px] sm:text-[9px] leading-[1.35]'
+                            : 'text-[9.5px] sm:text-[10px] leading-[1.4]'
                         )}
-                      >
-                        {spotlightFullCopy}
-                      </div>
+                      />
                       {!spotlightAlreadyContainsUrl && (
                         <div
                           className={cn(
